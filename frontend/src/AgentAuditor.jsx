@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, BarChart3, Blocks, ExternalLink, Fuel, LoaderCircle, Search, ShieldCheck, TriangleAlert, Wallet } from "lucide-react";
 import { formatEther, isAddress } from "ethers";
+import "./AgentAuditor.css";
 
 const EXPLORER = "https://base.blockscout.com";
 const SAMPLE_ADDRESS = "";
