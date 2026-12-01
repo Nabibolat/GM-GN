@@ -54,7 +54,7 @@ export default function AgentAuditor({ onBack }) {
       const value = nativeAmount(tx.value);
       if (to === address.toLowerCase()) incoming += value;
       if (from === address.toLowerCase()) outgoing += value;
-      gas += nativeAmount((BigInt(tx.gas_used || "0") * BigInt(tx.gas_price || "0")).toString());
+      if (from === address.toLowerCase()) gas += nativeAmount((BigInt(tx.gas_used || "0") * BigInt(tx.gas_price || "0")).toString());
       if (tx.status === "ok") successful += 1;
       else if (tx.status === "error") failed += 1;
     }
