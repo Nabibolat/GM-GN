@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, BarChart3, Blocks, ExternalLink, Fuel, LoaderCircle, Search, ShieldCheck, TriangleAlert, Wallet } from "lucide-react";
-import { formatEther, isAddress } from "ethers";
+import { formatUnits, isAddress } from "ethers";
 import "./AgentAuditor.css";
 
 const EXPLORER = "https://base.blockscout.com";
@@ -10,13 +10,15 @@ function shortAddress(value) {
   return value ? `${value.slice(0, 8)}…${value.slice(-6)}` : "—";
 }
 
-function nativeAmount(value) {
-  try { return Number(formatEther(BigInt(value || "0"))); }
-  catch { return 0; }
-}
-
-function money(value, digits = 5) {
-  return new Intl.NumberFormat("en-US", { maximumFractionDigits: digits }).format(value);
+function formatAmount(value, decimals = 18, maxFraction = 5) {
+  try {
+    const formatted = formatUnits(BigInt(value || "0"), decimals);
+    const [whole, fraction = ""] = formatted.split(".");
+    const trimmed = fraction.slice(0, maxFraction).replace(/0+$/, "");
+    return trimmed ? `${whole}.${trimmed}` : whole;
+  } catch {
+    return "0";
+  }
 }
 
 async function fetchPages(path, maxPages = 4) {
@@ -43,18 +45,18 @@ export default function AgentAuditor({ onBack }) {
 
   const metrics = useMemo(() => {
     const txs = transactions;
-    let incoming = 0;
-    let outgoing = 0;
-    let gas = 0;
+    let incoming = 0n;
+    let outgoing = 0n;
+    let gas = 0n;
     let failed = 0;
     let successful = 0;
     for (const tx of txs) {
       const from = tx.from?.hash?.toLowerCase();
       const to = tx.to?.hash?.toLowerCase();
-      const value = nativeAmount(tx.value);
+      const value = BigInt(tx.value || "0");
       if (to === address.toLowerCase()) incoming += value;
       if (from === address.toLowerCase()) outgoing += value;
-      if (from === address.toLowerCase()) gas += nativeAmount((BigInt(tx.gas_used || "0") * BigInt(tx.gas_price || "0")).toString());
+      if (from === address.toLowerCase()) gas += BigInt(tx.gas_used || "0") * BigInt(tx.gas_price || "0");
       if (tx.status === "ok") successful += 1;
       else if (tx.status === "error") failed += 1;
     }
@@ -62,12 +64,12 @@ export default function AgentAuditor({ onBack }) {
     for (const transfer of tokenTransfers) {
       const token = transfer.token?.symbol || "Unknown";
       const decimals = Number(transfer.token?.decimals ?? 18);
-      const raw = Number(transfer.total?.value || 0) / (10 ** Math.min(decimals, 36));
+      const raw = BigInt(transfer.total?.value || "0");
       const from = transfer.from?.hash?.toLowerCase();
       const to = transfer.to?.hash?.toLowerCase();
       const direction = to === address.toLowerCase() ? "in" : from === address.toLowerCase() ? "out" : "other";
       if (direction === "other") continue;
-      const item = tokenTotals.get(token) || { in: 0, out: 0 };
+      const item = tokenTotals.get(token) || { in: 0n, out: 0n, decimals };
       item[direction] += raw;
       tokenTotals.set(token, item);
     }
@@ -138,10 +140,10 @@ export default function AgentAuditor({ onBack }) {
         <a href={`${EXPLORER}/address/${address}`} target="_blank" rel="noreferrer">Open explorer <ExternalLink size={13}/></a>
       </section>
       <section className="auditor-metric-grid">
-        <div className="auditor-metric"><span>Native received</span><strong>{money(metrics.incoming)} ETH</strong><small><ArrowDownLeft size={13}/> Incoming transfers</small></div>
-        <div className="auditor-metric"><span>Native sent</span><strong>{money(metrics.outgoing)} ETH</strong><small><ArrowUpRight size={13}/> Outgoing transfers</small></div>
-        <div className="auditor-metric"><span>Gas fees</span><strong>{money(metrics.gas, 7)} ETH</strong><small><Fuel size={13}/> Calculated from gas used × price</small></div>
-        <div className="auditor-metric"><span>Net native flow*</span><strong>{money(metrics.netNative)} ETH</strong><small><BarChart3 size={13}/> Received − sent − gas</small></div>
+        <div className="auditor-metric"><span>Native received</span><strong>{formatAmount(metrics.incoming)} ETH</strong><small><ArrowDownLeft size={13}/> Incoming transfers</small></div>
+        <div className="auditor-metric"><span>Native sent</span><strong>{formatAmount(metrics.outgoing)} ETH</strong><small><ArrowUpRight size={13}/> Outgoing transfers</small></div>
+        <div className="auditor-metric"><span>Gas fees</span><strong>{formatAmount(metrics.gas, 18, 7)} ETH</strong><small><Fuel size={13}/> Calculated from gas used × price</small></div>
+        <div className="auditor-metric"><span>Net native flow*</span><strong>{formatAmount(metrics.netNative)} ETH</strong><small><BarChart3 size={13}/> Received − sent − gas</small></div>
       </section>
       <section className="auditor-two-col">
         <div className="auditor-panel">
@@ -152,7 +154,7 @@ export default function AgentAuditor({ onBack }) {
         </div>
         <div className="auditor-panel">
           <span className="section-kicker">TOKEN TRANSFERS</span>
-          {metrics.tokenTotals.length ? <div className="auditor-token-list">{metrics.tokenTotals.slice(0, 6).map(([symbol, values]) => <div key={symbol}><strong>{symbol}</strong><span>+{money(values.in)} / −{money(values.out)}</span></div>)}</div> : <p>No token transfer records in the retrieved sample.</p>}
+          {metrics.tokenTotals.length ? <div className="auditor-token-list">{metrics.tokenTotals.slice(0, 6).map(([symbol, values]) => <div key={symbol}><strong>{symbol}</strong><span>+{formatAmount(values.in, values.decimals)} / −{formatAmount(values.out, values.decimals)}</span></div>)}</div> : <p>No token transfer records in the retrieved sample.</p>}
         </div>
       </section>
       <section className="auditor-panel auditor-activity">
@@ -160,7 +162,7 @@ export default function AgentAuditor({ onBack }) {
         {transactions.slice(0, 12).map((tx) => <div className="auditor-tx-row" key={tx.hash}>
           <div className={tx.status === "ok" ? "tx-status good" : "tx-status bad"}>{tx.status === "ok" ? "✓" : "!"}</div>
           <div className="tx-main"><strong>{tx.method || (tx.to ? "Contract interaction" : "Contract creation")}</strong><span>{shortAddress(tx.hash)} · {tx.timestamp ? new Date(tx.timestamp).toLocaleString() : "Time unavailable"}</span></div>
-          <div className="tx-value">{money(nativeAmount(tx.value), 6)} ETH<a href={`${EXPLORER}/tx/${tx.hash}`} target="_blank" rel="noreferrer"><ExternalLink size={12}/></a></div>
+          <div className="tx-value">{formatAmount(BigInt(tx.value || "0"), 18, 6)} ETH<a href={`${EXPLORER}/tx/${tx.hash}`} target="_blank" rel="noreferrer"><ExternalLink size={12}/></a></div>
         </div>)}
         {!transactions.length && <p>No transactions were returned for this address.</p>}
       </section>
