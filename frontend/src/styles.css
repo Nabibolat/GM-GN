@@ -179,3 +179,8 @@ body:has(.app.night-mode){background:#0b1226}
  .leader-level{display:none}
  .community-footnote{flex-direction:column}
 }
+
+/* AI Auditor navigation entry */
+.auditor-nav-button{height:42px;border:1px solid #e8dfc5;border-radius:8px;background:#fffaf0;color:#8b6817;padding:0 13px;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px #283d2010;white-space:nowrap}
+.auditor-nav-button:hover{background:#fff3d4;border-color:#e2c36e}
+@media(max-width:650px){.auditor-nav-button{height:38px;padding:0 9px;font-size:10px;gap:5px}}
