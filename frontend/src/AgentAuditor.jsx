@@ -24,7 +24,7 @@ async function fetchPages(path, maxPages = 4) {
   let params = null;
   for (let page = 0; page < maxPages; page += 1) {
     const query = new URLSearchParams({ ...(params || {}), ...(page === 0 ? { page_size: "50" } : {}) });
-    const response = await fetch(`${EXPLORER}/api/v2/addresses/${path}/${query.toString() ? `?${query}` : ""}`);
+    const response = await fetch(`${EXPLORER}/api/v2/addresses/${path}${query.toString() ? `?${query}` : ""}`);
     if (!response.ok) throw new Error(`Blockscout вернул HTTP ${response.status}`);
     const data = await response.json();
     all.push(...(data.items || []));
@@ -40,7 +40,6 @@ export default function AgentAuditor({ onBack }) {
   const [error, setError] = useState("");
   const [transactions, setTransactions] = useState([]);
   const [tokenTransfers, setTokenTransfers] = useState([]);
-  const [pagesLoaded, setPagesLoaded] = useState(0);
 
   const metrics = useMemo(() => {
     const txs = transactions;
@@ -82,7 +81,6 @@ export default function AgentAuditor({ onBack }) {
     setError("");
     setTransactions([]);
     setTokenTransfers([]);
-    setPagesLoaded(0);
     try {
       const [txs, transfers] = await Promise.all([
         fetchPages(`${address}/transactions`),
@@ -90,7 +88,6 @@ export default function AgentAuditor({ onBack }) {
       ]);
       setTransactions(txs);
       setTokenTransfers(transfers);
-      setPagesLoaded(Math.max(txs.length, transfers.length));
       setStatus("done");
     } catch (err) {
       setError(err?.message || "Не удалось получить публичные данные Base.");
