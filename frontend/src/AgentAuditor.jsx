@@ -124,6 +124,7 @@ export default function AgentAuditor({ onBack }) {
     setError("");
     setTransactions([]);
     setTokenTransfers([]);
+    setDataSource(null);
     try {
       try {
         const [txs, transfers] = await Promise.all([fetchPages(`${address}/transactions`), fetchPages(`${address}/token-transfers`)]);
