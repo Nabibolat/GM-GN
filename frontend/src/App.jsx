@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { BrowserProvider, Contract, JsonRpcProvider } from "ethers";
-import { Sun, Moon, Wallet, ChevronDown, ExternalLink, CheckCircle2, AlertCircle, LoaderCircle, Network } from "lucide-react";
+import { Sun, Moon, Wallet, ChevronDown, ExternalLink, CheckCircle2, AlertCircle, LoaderCircle, Network, ScanSearch } from "lucide-react";
 import CommunityStats from "./CommunityStats.jsx";
+import AgentAuditor from "./AgentAuditor.jsx";
 
 const NETWORKS = {
   8453: {
@@ -57,6 +58,7 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isNight, setIsNight] = useState(false);
+  const [auditorOpen, setAuditorOpen] = useState(false);
 
   const network = NETWORKS[chainId];
   const contractAddress = network?.contract;
@@ -190,6 +192,8 @@ export default function App() {
 
   const networkLabel = network?.name || (chainId ? `Неизвестная сеть (${chainId})` : "Сеть не выбрана");
 
+  if (auditorOpen) return <AgentAuditor onBack={() => setAuditorOpen(false)} />;
+
   return <main className={isNight ? "app night-mode" : "app"}>
     <header className="topbar">
       <div className="wallet-actions">
@@ -200,6 +204,7 @@ export default function App() {
           </div>}
         </div>
         <button className="connect-button" onClick={connectWallet}><Wallet size={16}/>{account ? shortAddress(account) : "Connect Wallet"}</button>
+        <button className="auditor-nav-button" onClick={() => setAuditorOpen(true)}><ScanSearch size={16}/><span>AI Auditor</span></button>
       </div>
       <div className="brand"><span className="brand-mark">☀</span><span>GM<span className="brand-dash">-</span>GN</span></div>
     </header>
