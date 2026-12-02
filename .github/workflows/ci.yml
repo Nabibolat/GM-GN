@@ -34,11 +34,12 @@ jobs:
   blockscout-smoke:
     runs-on: ubuntu-latest
     steps:
-      - name: Check Base Blockscout transaction and token-transfer APIs
+      - name: Check Base Blockscout APIs for supplied address
         run: |
           set -euo pipefail
-          ADDRESS="0x0000000000000000000000000000000000000000"
+          ADDRESS="0x5Ab2b4c0627092503424dDf64328f0e4cC2ef5B2"
           for RESOURCE in transactions token-transfers; do
+            echo "Checking ${RESOURCE} for ${ADDRESS}"
             RESPONSE="$(curl --fail --silent --show-error --retry 2 --user-agent "Mozilla/5.0 GM-GN-MVP-smoke" "https://base.blockscout.com/api/v2/addresses/${ADDRESS}/${RESOURCE}")"
             echo "${RESPONSE}" | jq -e '.items | type == "array"'
           done
