@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, BarChart3, Blocks, ExternalLink, Fuel, LoaderCircle, Search, ShieldCheck, TriangleAlert, Wallet } from "lucide-react";
-import { formatUnits, isAddress } from "ethers";
+import { Contract, formatUnits, id, isAddress, JsonRpcProvider, zeroPadValue } from "ethers";
 import "./AgentAuditor.css";
 
 const EXPLORER = "https://base.blockscout.com";
@@ -19,6 +19,44 @@ function formatAmount(value, decimals = 18, maxFraction = 5) {
   } catch {
     return "0";
   }
+}
+
+const BASE_RPC = "https://mainnet.base.org";
+const ERC20_ABI = ["function symbol() view returns (string)", "function decimals() view returns (uint8)"];
+async function fetchRpcFallback(address) {
+  const provider = new JsonRpcProvider(BASE_RPC, 8453);
+  const network = await provider.getNetwork();
+  if (Number(network.chainId) !== 8453) throw new Error("Публичный RPC вернул неожиданную сеть.");
+  const latestBlock = await provider.getBlockNumber();
+  const nativeFromBlock = Math.max(0, latestBlock - 49);
+  const tokenFromBlock = Math.max(0, latestBlock - 499);
+  const topicAddress = zeroPadValue(address, 32).toLowerCase();
+  const blocks = [];
+  for (let start = nativeFromBlock; start <= latestBlock; start += 10) {
+    const end = Math.min(start + 9, latestBlock);
+    const batch = await Promise.all(Array.from({ length: end - start + 1 }, (_, i) => provider.getBlock(start + i, true)));
+    blocks.push(...batch.filter(Boolean));
+  }
+  const transactions = blocks.flatMap((block) => (block.prefetchedTransactions || []).filter((tx) => tx.from?.toLowerCase() === address.toLowerCase() || tx.to?.toLowerCase() === address.toLowerCase()).map((tx) => ({
+    hash: tx.hash, from: { hash: tx.from }, to: tx.to ? { hash: tx.to } : null, value: tx.value.toString(), gas_used: "0", gas_price: (tx.gasPrice || 0n).toString(), status: "unknown", method: tx.data && tx.data !== "0x" ? "Contract interaction" : "Native transfer", timestamp: new Date(Number(block.timestamp) * 1000).toISOString()
+  })));
+  const transferTopic = id("Transfer(address,address,uint256)");
+  const [incoming, outgoing] = await Promise.all([
+    provider.getLogs({ fromBlock: tokenFromBlock, toBlock: latestBlock, topics: [transferTopic, null, topicAddress] }),
+    provider.getLogs({ fromBlock: tokenFromBlock, toBlock: latestBlock, topics: [transferTopic, topicAddress] })
+  ]);
+  const uniqueLogs = new Map();
+  [...incoming, ...outgoing].forEach((log) => uniqueLogs.set(log.transactionHash + ":" + log.index, log));
+  const parsed = [...uniqueLogs.values()].map((log) => ({ log, from: "0x" + log.topics[1].slice(-40), to: "0x" + log.topics[2].slice(-40), value: BigInt(log.data) }));
+  const tokenAddresses = [...new Set(parsed.map((x) => x.log.address.toLowerCase()))];
+  const metadata = new Map();
+  await Promise.all(tokenAddresses.map(async (token) => {
+    const contract = new Contract(token, ERC20_ABI, provider);
+    const [symbol, decimals] = await Promise.all([contract.symbol().catch(() => token.slice(0, 8)), contract.decimals().catch(() => 18)]);
+    metadata.set(token, { symbol: String(symbol), decimals: Number(decimals), address_hash: token });
+  }));
+  const tokenTransfers = parsed.map((x) => ({ token: metadata.get(x.log.address.toLowerCase()), from: { hash: x.from }, to: { hash: x.to }, total: { value: x.value.toString() }, transaction_hash: x.log.transactionHash }));
+  return { transactions, tokenTransfers, range: { nativeFromBlock, tokenFromBlock, latestBlock } };
 }
 
 async function fetchPages(path, maxPages = 4) {
@@ -42,6 +80,7 @@ export default function AgentAuditor({ onBack }) {
   const [error, setError] = useState("");
   const [transactions, setTransactions] = useState([]);
   const [tokenTransfers, setTokenTransfers] = useState([]);
+  const [dataSource, setDataSource] = useState(null);
 
   const metrics = useMemo(() => {
     const txs = transactions;
@@ -86,12 +125,17 @@ export default function AgentAuditor({ onBack }) {
     setTransactions([]);
     setTokenTransfers([]);
     try {
-      const [txs, transfers] = await Promise.all([
-        fetchPages(`${address}/transactions`),
-        fetchPages(`${address}/token-transfers`)
-      ]);
-      setTransactions(txs);
-      setTokenTransfers(transfers);
+      try {
+        const [txs, transfers] = await Promise.all([fetchPages(`${address}/transactions`), fetchPages(`${address}/token-transfers`)]);
+        setTransactions(txs);
+        setTokenTransfers(transfers);
+        setDataSource({ kind: "Blockscout", detail: "Индексированная выборка: до 200 транзакций и 200 token transfers." });
+      } catch (blockscoutError) {
+        const fallback = await fetchRpcFallback(address);
+        setTransactions(fallback.transactions);
+        setTokenTransfers(fallback.tokenTransfers);
+        setDataSource({ kind: "Public Base RPC", detail: "Нативные транзакции: блоки " + fallback.range.nativeFromBlock + "–" + fallback.range.latestBlock + " (последние 50 блоков). ERC-20 Transfer events: блоки " + fallback.range.tokenFromBlock + "–" + fallback.range.latestBlock + " (последние 500 блоков). Blockscout недоступен: " + (blockscoutError?.message || "ошибка источника") });
+      }
       setStatus("done");
     } catch (err) {
       setError(err?.message || "Не удалось получить публичные данные Base.");
@@ -128,12 +172,12 @@ export default function AgentAuditor({ onBack }) {
     {status === "idle" && <section className="auditor-empty">
       <div className="auditor-empty-icon"><Blocks size={28}/></div>
       <h2>Ready to audit</h2>
-      <p>Enter any public Base address. The auditor will retrieve its indexed transaction history and token transfers automatically.</p>
+      <p>Enter a public Base address. Blockscout is the primary indexed source; if it is unavailable, the auditor attempts a limited read-only scan through the public Base RPC.</p>
     </section>}
 
     {status === "loading" && <section className="auditor-empty">
       <LoaderCircle className="spin" size={30}/><h2>Analyzing wallet…</h2>
-      <p>Fetching public transactions and token transfers from Blockscout. This may take a moment.</p>
+      <p>Trying indexed Blockscout data first, then a bounded public Base RPC scan if needed.</p>
     </section>}
 
     {status === "done" && <>
@@ -141,6 +185,7 @@ export default function AgentAuditor({ onBack }) {
         <div><span className="section-kicker">AUDIT SUBJECT</span><strong>{shortAddress(address)}</strong></div>
         <a href={`${EXPLORER}/address/${address}`} target="_blank" rel="noreferrer">Open explorer <ExternalLink size={13}/></a>
       </section>
+      {dataSource && <section className="auditor-caveat"><ShieldCheck size={17}/><div><strong>Data source: {dataSource.kind}</strong><p>{dataSource.detail}</p>{dataSource.kind === "Public Base RPC" && <p>Резервная выборка неполная: фактический gas и статусы транзакций не рассчитываются; нативные переводы ищутся только в указанном окне. Это не полная история кошелька.</p>}</div></section>}
       <section className="auditor-metric-grid">
         <div className="auditor-metric"><span>Native received</span><strong>{formatAmount(metrics.incoming)} ETH</strong><small><ArrowDownLeft size={13}/> Incoming transfers</small></div>
         <div className="auditor-metric"><span>Native sent</span><strong>{formatAmount(metrics.outgoing)} ETH</strong><small><ArrowUpRight size={13}/> Outgoing transfers</small></div>
