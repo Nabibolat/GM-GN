@@ -30,3 +30,15 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run build
+
+  blockscout-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Base Blockscout transaction and token-transfer APIs
+        run: |
+          set -euo pipefail
+          ADDRESS="0x0000000000000000000000000000000000000000"
+          for RESOURCE in transactions token-transfers; do
+            RESPONSE="$(curl --fail --silent --show-error --retry 2 "https://base.blockscout.com/api/v2/addresses/${ADDRESS}/${RESOURCE}")"
+            echo "${RESPONSE}" | jq -e '.items | type == "array"'
+          done
