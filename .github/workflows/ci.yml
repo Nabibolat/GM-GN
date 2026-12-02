@@ -39,6 +39,6 @@ jobs:
           set -euo pipefail
           ADDRESS="0x0000000000000000000000000000000000000000"
           for RESOURCE in transactions token-transfers; do
-            RESPONSE="$(curl --fail --silent --show-error --retry 2 "https://base.blockscout.com/api/v2/addresses/${ADDRESS}/${RESOURCE}")"
+            RESPONSE="$(curl --fail --silent --show-error --retry 2 --user-agent "Mozilla/5.0 GM-GN-MVP-smoke" "https://base.blockscout.com/api/v2/addresses/${ADDRESS}/${RESOURCE}")"
             echo "${RESPONSE}" | jq -e '.items | type == "array"'
           done
