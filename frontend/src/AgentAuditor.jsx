@@ -189,14 +189,14 @@ export default function AgentAuditor({ onBack }) {
       <section className="auditor-metric-grid">
         <div className="auditor-metric"><span>Native received</span><strong>{formatAmount(metrics.incoming)} ETH</strong><small><ArrowDownLeft size={13}/> Incoming transfers</small></div>
         <div className="auditor-metric"><span>Native sent</span><strong>{formatAmount(metrics.outgoing)} ETH</strong><small><ArrowUpRight size={13}/> Outgoing transfers</small></div>
-        <div className="auditor-metric"><span>Gas fees</span><strong>{formatAmount(metrics.gas, 18, 7)} ETH</strong><small><Fuel size={13}/> Calculated from gas used × price</small></div>
+        <div className="auditor-metric"><span>Gas fees</span><strong>{dataSource?.kind === "Public Base RPC" ? "N/A" : `${formatAmount(metrics.gas, 18, 7)} ETH`}</strong><small><Fuel size={13}/> {dataSource?.kind === "Public Base RPC" ? "Receipts not fetched in fallback" : "Calculated from gas used × price"}</small></div>
         <div className="auditor-metric"><span>Net native flow*</span><strong>{formatAmount(metrics.netNative)} ETH</strong><small><BarChart3 size={13}/> Received − sent − gas</small></div>
       </section>
       <section className="auditor-two-col">
         <div className="auditor-panel">
           <span className="section-kicker">TRANSACTION HEALTH</span>
           <div className="auditor-health"><strong>{transactions.length}</strong><span>transactions loaded</span></div>
-          <div className="auditor-health-split"><span className="health-good">✓ {metrics.successful} successful</span><span className="health-bad">! {metrics.failed} failed</span></div>
+          <div className="auditor-health-split">{dataSource?.kind === "Public Base RPC" ? <span>Transaction receipts/status: not fetched</span> : <><span className="health-good">✓ {metrics.successful} successful</span><span className="health-bad">! {metrics.failed} failed</span></>}</div>
           <p>Indexed sample: up to 200 transactions and 200 token transfers. This is not guaranteed to be the wallet's complete lifetime history.</p>
         </div>
         <div className="auditor-panel">
@@ -207,7 +207,7 @@ export default function AgentAuditor({ onBack }) {
       <section className="auditor-panel auditor-activity">
         <div className="auditor-panel-title"><div><span className="section-kicker">LATEST ACTIVITY</span><h2>Transactions</h2></div><span>{transactions.length} records</span></div>
         {transactions.slice(0, 12).map((tx) => <div className="auditor-tx-row" key={tx.hash}>
-          <div className={tx.status === "ok" ? "tx-status good" : "tx-status bad"}>{tx.status === "ok" ? "✓" : "!"}</div>
+          <div className={tx.status === "ok" ? "tx-status good" : tx.status === "error" ? "tx-status bad" : "tx-status"}>{tx.status === "ok" ? "✓" : tx.status === "error" ? "!" : "·"}</div>
           <div className="tx-main"><strong>{tx.method || (tx.to ? "Contract interaction" : "Contract creation")}</strong><span>{shortAddress(tx.hash)} · {tx.timestamp ? new Date(tx.timestamp).toLocaleString() : "Time unavailable"}</span></div>
           <div className="tx-value">{formatAmount(BigInt(tx.value || "0"), 18, 6)} ETH<a href={`${EXPLORER}/tx/${tx.hash}`} target="_blank" rel="noreferrer"><ExternalLink size={12}/></a></div>
         </div>)}
