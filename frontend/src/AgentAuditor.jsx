@@ -191,7 +191,7 @@ export default function AgentAuditor({ onBack }) {
         <div className="auditor-metric"><span>Native received</span><strong>{formatAmount(metrics.incoming)} ETH</strong><small><ArrowDownLeft size={13}/> Incoming transfers</small></div>
         <div className="auditor-metric"><span>Native sent</span><strong>{formatAmount(metrics.outgoing)} ETH</strong><small><ArrowUpRight size={13}/> Outgoing transfers</small></div>
         <div className="auditor-metric"><span>Gas fees</span><strong>{dataSource?.kind === "Public Base RPC" ? "N/A" : `${formatAmount(metrics.gas, 18, 7)} ETH`}</strong><small><Fuel size={13}/> {dataSource?.kind === "Public Base RPC" ? "Receipts not fetched in fallback" : "Calculated from gas used × price"}</small></div>
-        <div className="auditor-metric"><span>Net native flow*</span><strong>{formatAmount(metrics.netNative)} ETH</strong><small><BarChart3 size={13}/> Received − sent − gas</small></div>
+        <div className="auditor-metric"><span>{dataSource?.kind === "Public Base RPC" ? "Net native flow before gas" : "Net native flow*"}</span><strong>{formatAmount(metrics.netNative)} ETH</strong><small><BarChart3 size={13}/> {dataSource?.kind === "Public Base RPC" ? "Received − sent; gas unavailable" : "Received − sent − gas"}</small></div>
       </section>
       <section className="auditor-two-col">
         <div className="auditor-panel">
