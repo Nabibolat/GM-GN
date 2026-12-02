@@ -62,16 +62,18 @@ export default function AgentAuditor({ onBack }) {
     }
     const tokenTotals = new Map();
     for (const transfer of tokenTransfers) {
-      const token = transfer.token?.symbol || "Unknown";
+      const symbol = transfer.token?.symbol || "Unknown";
       const decimals = Number(transfer.token?.decimals ?? 18);
+      const contract = (transfer.token?.address_hash || transfer.token?.address || "").toLowerCase();
+      const tokenKey = contract || `${symbol}:${decimals}`;
       const raw = BigInt(transfer.total?.value || "0");
       const from = transfer.from?.hash?.toLowerCase();
       const to = transfer.to?.hash?.toLowerCase();
       const direction = to === address.toLowerCase() ? "in" : from === address.toLowerCase() ? "out" : "other";
       if (direction === "other") continue;
-      const item = tokenTotals.get(token) || { in: 0n, out: 0n, decimals };
+      const item = tokenTotals.get(tokenKey) || { symbol, in: 0n, out: 0n, decimals, contract };
       item[direction] += raw;
-      tokenTotals.set(token, item);
+      tokenTotals.set(tokenKey, item);
     }
     return { incoming, outgoing, gas, failed, successful, netNative: incoming - outgoing - gas, tokenTotals: [...tokenTotals.entries()] };
   }, [transactions, tokenTransfers, address]);
@@ -154,7 +156,7 @@ export default function AgentAuditor({ onBack }) {
         </div>
         <div className="auditor-panel">
           <span className="section-kicker">TOKEN TRANSFERS</span>
-          {metrics.tokenTotals.length ? <div className="auditor-token-list">{metrics.tokenTotals.slice(0, 6).map(([symbol, values]) => <div key={symbol}><strong>{symbol}</strong><span>+{formatAmount(values.in, values.decimals)} / −{formatAmount(values.out, values.decimals)}</span></div>)}</div> : <p>No token transfer records in the retrieved sample.</p>}
+          {metrics.tokenTotals.length ? <div className="auditor-token-list">{metrics.tokenTotals.slice(0, 6).map(([tokenKey, values]) => <div key={tokenKey}><strong>{values.symbol}{values.contract ? ` · ${shortAddress(values.contract)}` : ""}</strong><span>+{formatAmount(values.in, values.decimals)} / −{formatAmount(values.out, values.decimals)}</span></div>)}</div> : <p>No token transfer records in the retrieved sample.</p>}
         </div>
       </section>
       <section className="auditor-panel auditor-activity">
