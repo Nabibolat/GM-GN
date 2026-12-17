@@ -3,9 +3,9 @@ import { JsonRpcProvider, formatEther, isAddress } from "ethers";
 import { Search, RefreshCw, ExternalLink, Wallet, Clock3, Activity, ShieldCheck, AlertCircle } from "lucide-react";
 
 const CHAINS = [
-  { id: 8453, name: "Base", type: "Mainnet", symbol: "ETH", rpc: "https://mainnet.base.org", explorer: "https://basescan.org", color: "#315eea" },
-  { id: 4441, name: "LitVM LiteForge", type: "Testnet", symbol: "zkLTC", rpc: "https://rpc.testnet.liteforge.zeeve.net/", explorer: "https://explorer.testnet.liteforge.zeeve.net", color: "#7a62d8" },
-  { id: 91342, name: "GIWA Sepolia", type: "Testnet", symbol: "ETH", rpc: "https://sepolia-rpc.giwa.io", explorer: "https://sepolia-explorer.giwa.io", color: "#269c75" }
+  { id: 8453, name: "Base", type: "Mainnet", symbol: "ETH", rpc: "https://mainnet.base.org", explorer: "https://basescan.org", historyApiBase: null, historyNote: "Для Base нужен серверный прокси с API-ключом Blockscout/BaseScan. Ключ нельзя безопасно встраивать в публичный frontend.", color: "#315eea" },
+  { id: 4441, name: "LitVM LiteForge", type: "Testnet", symbol: "zkLTC", rpc: "https://rpc.testnet.liteforge.zeeve.net/", explorer: "https://explorer.testnet.liteforge.zeeve.net", historyApiBase: "https://explorer.testnet.liteforge.zeeve.net/api/v2", color: "#7a62d8" },
+  { id: 91342, name: "GIWA Sepolia", type: "Testnet", symbol: "ETH", rpc: "https://sepolia-rpc.giwa.io", explorer: "https://sepolia-explorer.giwa.io", historyApiBase: "https://sepolia-explorer.giwa.io/api/v2", color: "#269c75" }
 ];
 
 function short(value) { return value ? value.slice(0, 6) + "…" + value.slice(-4) : ""; }
@@ -21,6 +21,11 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [checkedAt, setCheckedAt] = useState(null);
+  const [transactions, setTransactions] = useState([]);
+  const [nextPage, setNextPage] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [historyUnavailable, setHistoryUnavailable] = useState("");
   const chain = CHAINS.find(item => item.id === chainId);
 
   useEffect(() => { if (connectedAccount) setAddress(connectedAccount); }, [connectedAccount]);
@@ -29,6 +34,10 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     event?.preventDefault();
     setError("");
     setResult(null);
+    setTransactions([]);
+    setNextPage(null);
+    setHistoryError("");
+    setHistoryUnavailable("");
     if (!isAddress(address.trim())) {
       setError("Введите корректный EVM-адрес, начинающийся с 0x.");
       return;
@@ -51,6 +60,8 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         chain: selected
       });
       setCheckedAt(new Date());
+      if (selected.historyApiBase) await loadTransactions(selected, address.trim(), null, true);
+      else setHistoryUnavailable(selected.historyNote || "Исторический API для этой сети пока не настроен.");
     } catch (e) {
       setError(e?.shortMessage || e?.message || "Не удалось получить данные RPC. Попробуйте позже.");
     } finally {
@@ -59,6 +70,28 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     }
   }
 
+  async function loadTransactions(selected, walletAddress, cursor, replace = false) {
+    if (!selected.historyApiBase) {
+      setHistoryUnavailable(selected.historyNote || "Исторический API для этой сети пока не настроен.");
+      return;
+    }
+    setHistoryLoading(true);
+    setHistoryError("");
+    try {
+      const query = cursor ? "?" + new URLSearchParams(cursor).toString() : "";
+      const response = await fetch(selected.historyApiBase + "/addresses/" + walletAddress + "/transactions" + query, { headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error("Explorer API вернул HTTP " + response.status);
+      const payload = await response.json();
+      if (!Array.isArray(payload.items)) throw new Error("Неожиданный формат ответа Explorer API.");
+      setTransactions(current => replace ? payload.items : [...current, ...payload.items]);
+      setNextPage(payload.next_page_params || null);
+      setHistoryUnavailable("");
+    } catch (e) {
+      setHistoryError(e?.message || "Не удалось получить историю. Возможны ограничения API или CORS.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
   return <section className="wallet-intel">
     <div className="wallet-intel-heading">
       <span className="section-kicker">PUBLIC ON-CHAIN DATA · NO WALLET CONNECTION REQUIRED</span>
@@ -98,6 +131,25 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <div className="wallet-data-note">Данные получены напрямую из публичного RPC {result.chain.name}. Nonce — счётчик исходящих транзакций аккаунта, а не число всех входящих и исходящих операций.</div>
       {checkedAt && <div className="wallet-checked-at">Updated {checkedAt.toLocaleString()}</div>}
     </div>}
+    {result && <section className="wallet-history">
+      <div className="wallet-history-heading"><div><span className="section-kicker">EXPLORER INDEXER</span><h2>Transaction History</h2></div><span>{transactions.length} loaded</span></div>
+      {historyUnavailable && <div className="wallet-api-note">{historyUnavailable}</div>}
+      {historyError && <div className="wallet-error"><AlertCircle size={16}/>{historyError}</div>}
+      {!historyUnavailable && !historyError && transactions.length === 0 && !historyLoading && <div className="wallet-api-note">История пока не возвращена индексатором. Это не означает нулевую активность.</div>}
+      {transactions.length > 0 && <div className="wallet-tx-list">
+        {transactions.map(tx => {
+          const incoming = tx.to?.hash?.toLowerCase() === address.trim().toLowerCase();
+          const value = Number(formatEther(BigInt(tx.value || "0")));
+          return <div className="wallet-tx-row" key={tx.hash}>
+            <span className={incoming ? "wallet-tx-direction in" : "wallet-tx-direction out"}>{incoming ? "IN" : "OUT"}</span>
+            <div className="wallet-tx-main"><strong>{tx.method || (tx.to?.hash ? "Transfer / contract call" : "Contract creation")}</strong><span>{tx.timestamp ? new Date(tx.timestamp).toLocaleString() : "Time unavailable"} · {short(tx.from?.hash || "")} → {short(tx.to?.hash || "Contract creation")}</span></div>
+            <div className="wallet-tx-value"><strong>{value.toLocaleString(undefined,{maximumFractionDigits:6})} {result.chain.symbol}</strong><a href={result.chain.explorer + "/tx/" + tx.hash} target="_blank" rel="noreferrer">View <ExternalLink size={11}/></a></div>
+          </div>;
+        })}
+      </div>}
+      {nextPage && <button className="wallet-load-more" type="button" disabled={historyLoading} onClick={() => loadTransactions(result.chain,address.trim(),nextPage,false)}>{historyLoading ? "Loading…" : "Load more transactions"}</button>}
+      {historyLoading && <div className="wallet-api-note">Загружаем историю из Explorer API…</div>}
+    </section>}
 
     <div className="wallet-coming">
       <div className="wallet-coming-title"><Activity size={18}/><strong>Advanced analytics</strong><span>Next phase</span></div>
@@ -107,7 +159,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         <div><strong>Bridge & multichain history</strong><span>Cross-chain activity and bridge volume.</span></div>
         <div><strong>GM-GN profile</strong><span>GM/GN count, streaks, badges and greeting history.</span></div>
       </div>
-      <p>Исторические метрики пока не показываются: для них нужен индексатор транзакций с подтверждённым API для каждой сети. Недоступные данные не обозначаются как ноль.</p>
+      <p>Дальше подключим token transfers, полный контрактный журнал, bridge-метрики и календарь активности. Недоступные данные не обозначаются как ноль.</p>
     </div>
     <div className="wallet-intel-footnote">Проверка адреса не требует подключения кошелька и не запрашивает подпись или транзакцию. Base — mainnet; LitVM и GIWA — testnet.</div>
   </section>;
