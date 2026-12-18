@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BrowserProvider, Contract, JsonRpcProvider } from "ethers";
 import { Sun, Moon, Wallet, ChevronDown, ExternalLink, CheckCircle2, AlertCircle, LoaderCircle, Network } from "lucide-react";
 import CommunityStats from "./CommunityStats.jsx";
+import WalletIntelligence from "./WalletIntelligence.jsx";
 
 const NETWORKS = {
   8453: {
@@ -11,7 +12,7 @@ const NETWORKS = {
   },
   4441: {
     id: 4441, hex: "0x1159", name: "LitVM Testnet", symbol: "zkLTC",
-    rpc: "https://liteforge.rpc.caldera.xyz/http", explorer: "https://liteforge.explorer.caldera.xyz",
+    rpc: "https://rpc.testnet.liteforge.zeeve.net/", explorer: "https://explorer.testnet.liteforge.zeeve.net",
     contract: import.meta.env.VITE_GMGN_LITVM_ADDRESS || "0x331B2d0BC5E2A819117Bd4F552563F045d757b1B"
   },
   91342: {
@@ -57,6 +58,7 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isNight, setIsNight] = useState(false);
+  const [activeSection, setActiveSection] = useState("home");
 
   const network = NETWORKS[chainId];
   const contractAddress = network?.contract;
@@ -204,6 +206,12 @@ export default function App() {
       <div className="brand"><span className="brand-mark">☀</span><span>GM<span className="brand-dash">-</span>GN</span></div>
     </header>
 
+    <nav className="main-nav" aria-label="Main navigation">
+      <button className={activeSection === "home" ? "active" : ""} onClick={() => setActiveSection("home")}>☀ GM-GN</button>
+      <button className={activeSection === "wallet" ? "active" : ""} onClick={() => setActiveSection("wallet")}><Wallet size={14}/> Wallet Intelligence</button>
+    </nav>
+
+    {activeSection === "home" && <>
     <section className="hero">
       <div className="eyebrow">A LITTLE GREETING, FOREVER ON-CHAIN</div>
       <h1>Every day starts<br/><span>with a hello.</span></h1>
@@ -239,6 +247,8 @@ export default function App() {
     {history.length > 0 && <section className="history"><h2>YOUR RECENT GREETINGS</h2>{history.map((item) => <div className="history-row" key={item.hash}><span>{item.kind === "GM" ? "☀️" : "🌙"} {item.kind}</span><span>{item.time}</span><a href={`${network.explorer}/tx/${item.hash}`} target="_blank" rel="noreferrer"><ExternalLink size={14}/></a></div>)}</section>}
 
     <CommunityStats network={network} account={account} />
+    </>}
+    {activeSection === "wallet" && <WalletIntelligence connectedAccount={account} />}
 
     <footer><span>GM-GN © 2025</span><span>BUILT FOR THE ON-CHAIN COMMUNITY</span></footer>
   </main>;

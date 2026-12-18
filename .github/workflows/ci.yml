@@ -14,7 +14,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install
+      - run: npm install --include=optional --no-audit --no-fund
+      # Hardhat's EDR package selects a platform-specific native binary at runtime.
+      # Install the Linux runner binary explicitly at the exact EDR version so npm
+      # optional-dependency resolution cannot leave the package missing.
+      - name: Ensure Hardhat EDR Linux binary is installed
+        run: |
+          EDR_VERSION="$(node -p "require('./node_modules/@nomicfoundation/edr/package.json').version")"
+          npm install --no-save --include=optional --no-audit --no-fund "@nomicfoundation/edr-linux-x64-gnu@${EDR_VERSION}"
+          node -e "require('@nomicfoundation/edr-linux-x64-gnu')"
       - run: npm run compile
       - run: npm test
 
@@ -28,5 +36,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install
+      - run: npm install --include=optional --no-audit --no-fund
       - run: npm run build
