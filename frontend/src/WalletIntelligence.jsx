@@ -220,7 +220,9 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <div className="wallet-tx-list">
         {feedTransactions.filter(tx => (feedChainFilter === "all" || String(tx.chainId) === feedChainFilter) && (feedDirectionFilter === "all" || (feedDirectionFilter === "in" ? tx.incoming : tx.outgoing))).map(tx => {
           const valueWei = BigInt(tx.value || "0");
-          const value = Number(formatEther(valueWei));\n          const direction = tx.incoming ? "IN" : tx.outgoing ? "OUT" : "RELATED";\n          const valueLabel = valueWei === 0n && tx.to?.hash ? "Contract call · no native transfer" : value.toLocaleString(undefined,{maximumFractionDigits:6}) + " " + tx.symbol;
+          const value = Number(formatEther(valueWei));
+          const direction = tx.incoming ? "IN" : tx.outgoing ? "OUT" : "RELATED";
+          const valueLabel = valueWei === 0n && tx.to?.hash ? "Contract call · no native transfer" : value.toLocaleString(undefined,{maximumFractionDigits:6}) + " " + tx.symbol;
           return <div className="wallet-tx-row" key={tx.chainId + ":" + tx.hash}>
             <span className={direction === "IN" ? "wallet-tx-direction in" : "wallet-tx-direction out"}>{direction}</span>
             <div className="wallet-tx-main"><strong>{tx.method || (tx.to?.hash ? "Transfer / contract call" : "Contract creation")}</strong><span>{tx.chainName} · {tx.timestamp ? new Date(tx.timestamp).toLocaleString() : "Time unavailable"} · {short(tx.from?.hash || "")} → {short(tx.to?.hash || "Contract creation")}</span></div>
