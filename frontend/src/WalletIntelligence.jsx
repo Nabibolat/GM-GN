@@ -321,7 +321,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         ? <div className="wallet-api-note">Календарь появится, когда индексатор вернёт историю транзакций.</div>
         : <div className="wallet-calendar-wrap">
             <div className="wallet-calendar-months">{activityMonthLabels.map(month => <span key={month.key}>{month.label}</span>)}</div>
-            <div className="wallet-calendar">{activityCalendarDays.map(day => <span key={day.key} className={"wallet-calendar-day" + (day.count ? " level-" + Math.min(day.count, 4) : "")} title={day.key + ": " + day.count + " transactions"} aria-label={day.key + ": " + day.count + " transactions"/>)}</div>
+            <div className="wallet-calendar">{activityCalendarDays.map(day => <span key={day.key} className={"wallet-calendar-day" + (day.count ? " level-" + Math.min(day.count, 4) : "")} title={day.key + ": " + day.count + " transactions"} aria-label={day.key + ": " + day.count + " transactions"}/>)}</div>
             <div className="wallet-calendar-legend"><span>Less</span>{[0,1,2,3,4].map(level => <i key={level} className={level ? "level-" + level : ""}/>)}<span>More</span></div>
           </div>}
       <p className="wallet-analytics-note">Статистика рассчитана по {feedTransactions.length.toLocaleString()} загруженным multichain-записям. First observed — самая ранняя дата среди загруженных транзакций, а не гарантированная дата создания кошелька. Нажмите Load more в Multichain Activity, чтобы расширить период.</p>
