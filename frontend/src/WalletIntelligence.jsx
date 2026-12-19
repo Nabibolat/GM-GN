@@ -94,7 +94,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
 
   async function loadMultichainHistory(walletAddress, cursors = null, append = false) {
     setFeedLoading(true);
-    const results = await Promise.all(CHAINS.map(selected => fetchChainTransactions(selected, walletAddress, cursors?.[selected.id] || null)));
+    const results = await Promise.all(CHAINS.map(selected => append && !cursors?.[selected.id] ? Promise.resolve({ chainId: selected.id, items: [], cursor: undefined, error: "", skipped: true }) : fetchChainTransactions(selected, walletAddress, cursors?.[selected.id] || null)));
     const additions = results.flatMap(result => result.items);
     setFeedTransactions(current => {
       const combined = append ? [...current, ...additions] : additions;
@@ -104,7 +104,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     });
     setFeedCursors(current => {
       const next = { ...(append ? current : {}) };
-      results.forEach(result => { if (result.cursor) next[result.chainId] = result.cursor; else delete next[result.chainId]; });
+      results.forEach(result => { if (result.skipped) return; if (result.cursor) next[result.chainId] = result.cursor; else delete next[result.chainId]; });
       return next;
     });
     setFeedErrors(Object.fromEntries(results.filter(result => result.error).map(result => [result.chainId, result.error])));
