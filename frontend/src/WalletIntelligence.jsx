@@ -125,7 +125,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
 
   async function loadMultichainTokenTransfers(walletAddress, cursors = null, append = false) {
     setTokenLoading(true);
-    const results = await Promise.all(CHAINS.map(selected => append && !cursors?.[selected.id]
+    const results = await Promise.all(CHAINS.filter(selected => selected.id === chainId).map(selected => append && !cursors?.[selected.id]
       ? Promise.resolve({ chainId: selected.id, items: [], cursor: undefined, error: "", skipped: true })
       : fetchChainTokenTransfers(selected, walletAddress, cursors?.[selected.id] || null)));
     const additions = results.flatMap(result => result.items);
@@ -151,7 +151,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   async function loadMultichainHistory(walletAddress, cursors = null, append = false) {
     setFeedLoading(true);
     const tokenPromise = loadMultichainTokenTransfers(walletAddress);
-    const results = await Promise.all(CHAINS.map(selected => append && !cursors?.[selected.id] ? Promise.resolve({ chainId: selected.id, items: [], cursor: undefined, error: "", skipped: true }) : fetchChainTransactions(selected, walletAddress, cursors?.[selected.id] || null)));
+    const results = await Promise.all(CHAINS.filter(selected => selected.id === chainId).map(selected => append && !cursors?.[selected.id] ? Promise.resolve({ chainId: selected.id, items: [], cursor: undefined, error: "", skipped: true }) : fetchChainTransactions(selected, walletAddress, cursors?.[selected.id] || null)));
     const additions = results.flatMap(result => result.items);
     setFeedTransactions(current => {
       const combined = append ? [...current, ...additions] : additions;
@@ -174,7 +174,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   }
 
   async function loadFullLitVMHistory() {
-    const selected = CHAINS.find(item => item.id === 4441);
+    const selected = CHAINS.find(item => item.id === chainId);
     if (!selected || !address.trim() || feedLoading || fullHistoryLoading) return;
     setFullHistoryLoading(true);
     setFeedLoading(true);
@@ -237,7 +237,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     } catch { return true; }
   });
   const activityDateKey = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
-  const analyticsTransactions = feedTransactions.filter(tx => tx.chainId === 4441);
+  const analyticsTransactions = feedTransactions.filter(tx => tx.chainId === chainId);
   const datedActivity = analyticsTransactions.map(tx => ({ date: new Date(tx.timestamp || "") })).filter(item => Number.isFinite(item.date.getTime()));
   const activityByDay = datedActivity.reduce((counts, item) => {
     const key = activityDateKey(item.date);
@@ -297,7 +297,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     const status = feedErrors[item.id] ? (item.historyApiBase ? "Error" : "Unavailable") : feedCursors[item.id] ? "More pages available" : item.historyApiBase ? "No next page reported" : "Not indexed";
     return { ...item, count: feedTransactions.filter(tx => tx.chainId === item.id).length, oldest, latest, status };
   });
-  const hasPartialHistory = Boolean(feedErrors[4441] || feedCursors[4441]);
+  const hasPartialHistory = Boolean(feedErrors[chainId] || feedCursors[chainId]);
   const formatObservedDate = date => date ? date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
   return <section className="wallet-intel">
     <div className="wallet-intel-heading">
@@ -344,7 +344,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <button type="button" role="tab" aria-selected={historyTab === "analytics"} className={historyTab === "analytics" ? "active" : ""} onClick={() => setHistoryTab("analytics")}>Wallet Analytics</button>
     </div>}
     {result && historyTab === "activity" && <section className="wallet-history">
-      <div className="wallet-history-heading"><div><span className="section-kicker">LITVM INDEXER</span><h2>LitVM Activity</h2></div><span>{feedTransactions.length} loaded</span></div>
+      <div className="wallet-history-heading"><div><span className="section-kicker">SELECTED NETWORK INDEXER</span><h2>{chain?.name} Activity</h2></div><span>{feedTransactions.length} loaded</span></div>
       <div className="wallet-feed-filters">
         <label>Network<select value={feedChainFilter} onChange={e => setFeedChainFilter(e.target.value)}><option value="all">All networks</option>{CHAINS.map(item => <option value={String(item.id)} key={item.id}>{item.name}</option>)}</select></label>
         <label>Direction<select value={feedDirectionFilter} onChange={e => setFeedDirectionFilter(e.target.value)}><option value="all">All activity</option><option value="in">Incoming (IN)</option><option value="out">Outgoing (OUT)</option></select></label>
@@ -365,8 +365,8 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
           </div>;
         })}
       </div>
-      {feedCursors[4441] && <button className="wallet-load-more" type="button" disabled={feedLoading} onClick={loadMoreMultichain}>Load next page</button>}
-      <button className="wallet-load-more" type="button" disabled={feedLoading || fullHistoryLoading} onClick={loadFullLitVMHistory}>{fullHistoryLoading ? `Loading full LitVM history… ${fullHistoryProgress.toLocaleString()} loaded` : "Load ALL LitVM history"}</button>
+      {feedCursors[chainId] && <button className="wallet-load-more" type="button" disabled={feedLoading} onClick={loadMoreMultichain}>Load next page</button>}
+      <button className="wallet-load-more" type="button" disabled={feedLoading || fullHistoryLoading} onClick={loadFullLitVMHistory}>{fullHistoryLoading ? `Loading full ${chain?.name} history… ${fullHistoryProgress.toLocaleString()} loaded` : `Load ALL ${chain?.name} history`}</button>
       <div className="wallet-api-note">Base history requires a secure server-side indexer/proxy. Missing history is shown as unavailable, never as zero activity.</div>
     </section>}
     {result && historyTab === "tokens" && <section className="wallet-history token-history">
@@ -411,14 +411,14 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     {result && historyTab === "analytics" && <section className="wallet-analytics">
       <div className="wallet-analytics-hero">
         <div className="wallet-analytics-hero-copy">
-          <span className="section-kicker">WALLET PERFORMANCE · LITVM ONLY</span>
+          <span className="section-kicker">WALLET PERFORMANCE · SELECTED NETWORK ONLY</span>
           <h2>Activity overview</h2>
-          <p>Статистика ниже учитывает только LitVM LiteForge Testnet (chain ID 4441). Другие сети в эти показатели не входят.</p>
+          <p>Статистика учитывает только выбранную сеть: {chain?.name} (chain ID {chainId}). Данные других сетей не смешиваются.</p>
         </div>
-        <div className="wallet-analytics-live"><i/> {feedLoading ? "Syncing data" : "Indexer snapshot"} <span>{analyticsTransactions.length.toLocaleString()} LitVM records</span></div>
+        <div className="wallet-analytics-live"><i/> {feedLoading ? "Syncing data" : "Indexer snapshot"} <span>{analyticsTransactions.length.toLocaleString()} {chain?.name} records</span></div>
       </div>
       <div className="wallet-analytics-kpis">
-        <article className="wallet-analytics-kpi wallet-analytics-kpi-primary"><span className="wallet-kpi-label">TRANSACTIONS INDEXED</span><strong>{analyticsTransactions.length.toLocaleString()}</strong><small>LitVM only · loaded records</small></article>
+        <article className="wallet-analytics-kpi wallet-analytics-kpi-primary"><span className="wallet-kpi-label">TRANSACTIONS INDEXED</span><strong>{analyticsTransactions.length.toLocaleString()}</strong><small>Selected network · loaded records</small></article>
         <article className="wallet-analytics-kpi"><span className="wallet-kpi-label">ACTIVE DAYS</span><strong>{activeDays.toLocaleString()}</strong><small>Days with at least one transaction</small></article>
         <article className="wallet-analytics-kpi"><span className="wallet-kpi-label">ACTIVE WEEKS</span><strong>{activeWeeks.toLocaleString()}</strong><small>Weeks with recorded activity</small></article>
         <article className="wallet-analytics-kpi"><span className="wallet-kpi-label">ACTIVE MONTHS</span><strong>{activeMonths.toLocaleString()}</strong><small>Months with recorded activity</small></article>
@@ -436,15 +436,15 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
             : <div className="wallet-activity-bars">{weeklyActivity.map(item => <div className="wallet-activity-bar-col" key={item.key} title={item.label + ": " + item.count + " transactions"}><div className="wallet-activity-bar-track"><i style={{ height: (item.count ? Math.max(5, item.count / maxWeeklyActivity * 100) : 2) + "%" }}/></div><small>{item.label}</small></div>)}</div>}
         </div>
         <div className="wallet-analytics-panel">
-          <div className="wallet-panel-heading"><div><span className="section-kicker">NETWORK COVERAGE</span><h3>LitVM history</h3></div><span>Loaded records</span></div>
-          <div className="wallet-network-breakdown">{chainActivityCounts.filter(item => item.id === 4441).map(item => <div key={item.id} className="wallet-analytics-network-row"><i style={{ background: item.color }}/><span>{item.name}<small>{item.status} · {formatObservedDate(item.oldest)} — {formatObservedDate(item.latest)}</small></span><strong>{item.count.toLocaleString()}</strong></div>)}</div>
-          <div className="wallet-network-total"><span>LitVM indexed</span><strong>{analyticsTransactions.length.toLocaleString()}</strong></div>
+          <div className="wallet-panel-heading"><div><span className="section-kicker">NETWORK COVERAGE</span><h3>{chain?.name} history</h3></div><span>Loaded records</span></div>
+          <div className="wallet-network-breakdown">{chainActivityCounts.filter(item => item.id === chainId).map(item => <div key={item.id} className="wallet-analytics-network-row"><i style={{ background: item.color }}/><span>{item.name}<small>{item.status} · {formatObservedDate(item.oldest)} — {formatObservedDate(item.latest)}</small></span><strong>{item.count.toLocaleString()}</strong></div>)}</div>
+          <div className="wallet-network-total"><span>{chain?.name} indexed</span><strong>{analyticsTransactions.length.toLocaleString()}</strong></div>
         </div>
       </div>
       <div className="wallet-analytics-panel wallet-calendar-panel">
         <div className="wallet-panel-heading"><div><span className="section-kicker">HISTORY MAP</span><h3>Daily activity</h3></div><span>Last 12 months · local time</span></div>
         {analyticsTransactions.length === 0
-          ? <div className="wallet-analytics-empty">Календарь появится, когда индексатор вернёт историю LitVM.</div>
+          ? <div className="wallet-analytics-empty">Календарь появится, когда индексатор вернёт историю выбранной сети.</div>
           : <div className="wallet-calendar-wrap">
               <div className="wallet-calendar-months">{activityMonthLabels.map(month => <span key={month.key}>{month.label}</span>)}</div>
               <div className="wallet-calendar-layout"><div className="wallet-calendar-weekdays"><span>Mon</span><span>Wed</span><span>Fri</span></div><div className="wallet-calendar">{activityCalendarDays.map(day => <span key={day.key} className={"wallet-calendar-day" + (day.count ? " level-" + Math.min(4, Math.ceil(day.count / maxDayActivity * 4)) : "")} title={day.key + ": " + day.count + " transactions"} aria-label={day.key + ": " + day.count + " transactions"}/>)}</div></div>
@@ -456,8 +456,8 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         <div className="wallet-monthly-chart">{monthlyActivity.map(item => <div key={item.key} title={item.label + ": " + item.count + " transactions"}><strong>{item.count ? item.count.toLocaleString() : ""}</strong><i style={{ height: (item.count ? Math.max(4, item.count / maxMonthlyActivity * 100) : 2) + "%" }}/><small>{item.label}</small></div>)}</div>
       </div>
       <p className="wallet-analytics-note">{hasPartialHistory
-        ? "История LitVM может быть неполной, пока не загружены все страницы. Нажмите “Load ALL LitVM history”: статистика будет обновляться по мере загрузки. Если API вернёт ошибку, сайт покажет её и не будет выдавать частичные данные за полную историю."
-        : "Показан диапазон дат среди загруженных записей LitVM. Полнота подтверждается только после завершения постраничной загрузки без ошибок."}</p>
+        ? "История LitVM может быть неполной, пока не загружены все страницы. Нажмите “Load ALL history”: статистика будет обновляться по мере загрузки. Если API вернёт ошибку, сайт покажет её и не будет выдавать частичные данные за полную историю."
+        : "Показан диапазон дат среди загруженных записей выбранной сети. Полнота подтверждается только после завершения постраничной загрузки без ошибок."}</p>
     </section>}
     <div className="wallet-intel-footnote">Проверка адреса не требует подключения кошелька и не запрашивает подпись или транзакцию. Base — mainnet; LitVM и GIWA — testnet.</div>
   </section>;
