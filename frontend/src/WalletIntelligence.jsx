@@ -169,6 +169,10 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   function loadMoreMultichain() {
     if (Object.keys(feedCursors).length && !feedLoading) loadMultichainHistory(address.trim(), feedCursors, true);
   }
+  const visibleTokenTransfers = tokenTransfers.filter(item => {
+    const raw = item.total?.value ?? item.total?.amount ?? item.amount ?? "0";
+    try { return BigInt(raw) > 0n; } catch { return true; }
+  });
   return <section className="wallet-intel">
     <div className="wallet-intel-heading">
       <span className="section-kicker">PUBLIC ON-CHAIN DATA · NO WALLET CONNECTION REQUIRED</span>
@@ -234,12 +238,12 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <div className="wallet-api-note">Base history requires a secure server-side indexer/proxy. Missing history is shown as unavailable, never as zero activity.</div>
     </section>}
     {result && <section className="wallet-history token-history">
-      <div className="wallet-history-heading"><div><span className="section-kicker">ERC-20 INDEXERS</span><h2>Token Transfers</h2></div><span>{tokenTransfers.length} loaded</span></div>
+      <div className="wallet-history-heading"><div><span className="section-kicker">ERC-20 INDEXERS</span><h2>Token Transfers</h2></div><span>{visibleTokenTransfers.length} transfers</span></div>
       {tokenLoading && <div className="wallet-api-note">Loading token transfers across supported networks…</div>}
       {Object.entries(tokenErrors).map(([id, message]) => <div className="wallet-api-note" key={id}><strong>{CHAINS.find(item => item.id === Number(id))?.name || "Network"}:</strong> {message}</div>)}
       {!tokenLoading && tokenTransfers.length === 0 && <div className="wallet-api-note">Token transfer history is not available from one or more explorers yet. An empty result is not proof that the wallet holds no tokens.</div>}
       <div className="wallet-tx-list">
-        {tokenTransfers.map(item => {
+        {visibleTokenTransfers.map(item => {
           const raw = item.total?.value ?? item.total?.amount ?? item.amount ?? "0";
           const decimals = Number(item.total?.decimals ?? item.token?.decimals ?? 18);
           let tokenAmount = "0";
@@ -256,7 +260,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         })}
       </div>
       {Object.keys(tokenCursors).length > 0 && <button className="wallet-load-more" type="button" disabled={tokenLoading} onClick={loadMoreTokenTransfers}>{tokenLoading ? "Loading…" : "Load more token transfers"}</button>}
-      <div className="wallet-api-note">Token transfers are explorer-indexed ERC-20 events. Native coin transfers and internal contract movements are tracked separately.</div>
+      <div className="wallet-api-note">Token transfers are explorer-indexed ERC-20 events. Zero-value Transfer events are hidden from this list to avoid presenting them as meaningful token movements. Native coin transfers and internal contract movements are tracked separately.</div>
     </section>}
     <div className="wallet-coming">
       <div className="wallet-coming-title"><Activity size={18}/><strong>Advanced analytics</strong><span>Next phase</span></div>
