@@ -436,3 +436,26 @@ body:has(.app.night-mode){background:#0b1226}
   .wallet-calendar{gap:2px;grid-template-rows:repeat(7,8px)}
   .wallet-calendar-day{height:8px}
 }
+
+
+/* Deployed contracts dashboard */
+.wallet-contracts{margin-top:18px;padding:20px;border:1px solid #e7e9df;border-radius:15px;background:#fff}
+.wallet-contract-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0}
+.wallet-contract-summary>div{display:flex;flex-direction:column;gap:6px;padding:15px;border-radius:10px;background:#f6f8f1}
+.wallet-contract-summary strong{font:600 24px 'Space Grotesk',sans-serif;color:#354235}
+.wallet-contract-summary span{font-size:11px;line-height:1.45;color:#879184}
+.wallet-contract-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.wallet-contract-card{min-width:0;padding:14px;border:1px solid #e7e9df;border-radius:11px;background:#fbfcf8}
+.wallet-contract-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.wallet-contract-card-head>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.wallet-contract-name{font:600 13px 'Space Grotesk',sans-serif;color:#354235;overflow-wrap:anywhere}
+.wallet-contract-card a{display:inline-flex;align-items:center;gap:5px;color:#287a49;font:10px 'DM Mono',monospace;text-decoration:none}
+.wallet-contract-count{flex-shrink:0;padding:5px 8px;border-radius:7px;background:#e5f3e8;color:#287a49;font:11px 'DM Mono',monospace}
+.wallet-contract-meta{display:flex;flex-direction:column;gap:5px;margin:13px 0;color:#879184;font-size:10px}
+.wallet-contract-card .wallet-contract-deploy-link{padding-top:10px;border-top:1px solid #e7e9df;font-family:inherit;font-weight:700}
+.night-mode .wallet-contracts{background:#17213c;border-color:#3a496d}
+.night-mode .wallet-contract-summary>div,.night-mode .wallet-contract-card{background:#202c4b;border-color:#3a496d}
+.night-mode .wallet-contract-summary strong,.night-mode .wallet-contract-name{color:#e1e9fa}
+.night-mode .wallet-contract-summary span,.night-mode .wallet-contract-meta{color:#a7b3d2}
+.night-mode .wallet-contract-card .wallet-contract-deploy-link{border-color:#3a496d}
+@media(max-width:600px){.wallet-contracts{padding:14px}.wallet-contract-list{grid-template-columns:1fr}.wallet-contract-summary{gap:7px}.wallet-contract-summary>div{padding:11px}.wallet-contract-summary strong{font-size:20px}}
