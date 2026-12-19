@@ -162,7 +162,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       results.forEach(result => { if (result.skipped) return; if (result.cursor) next[result.chainId] = result.cursor; else delete next[result.chainId]; });
       return next;
     });
-    setFeedErrors(Object.fromEntries(results.filter(result => result.error).map(result => [result.chainId, result.error])));
+    setFeedErrors(current => ({ ...(append ? current : {}), ...Object.fromEntries(results.filter(result => result.error).map(result => [result.chainId, result.error])) }));
     setFeedLoading(false);
     await tokenPromise;
   }
@@ -231,7 +231,15 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   });
   const activityMonthLabels = activityCalendarDays.filter(day => day.date.getDate() === 1).map(day => ({ key: day.key, label: day.date.toLocaleDateString(undefined, { month: "short" }) }));
   const maxDayActivity = Math.max(1, ...activityCalendarDays.map(day => day.count));
-  const chainActivityCounts = CHAINS.map(item => ({ ...item, count: feedTransactions.filter(tx => tx.chainId === item.id).length }));
+  const chainActivityCounts = CHAINS.map(item => {
+    const chainDates = feedTransactions.filter(tx => tx.chainId === item.id).map(tx => new Date(tx.timestamp || "")).filter(date => Number.isFinite(date.getTime()));
+    const oldest = chainDates.length ? new Date(Math.min(...chainDates.map(date => date.getTime()))) : null;
+    const latest = chainDates.length ? new Date(Math.max(...chainDates.map(date => date.getTime()))) : null;
+    const status = feedErrors[item.id] ? (item.historyApiBase ? "Error" : "Unavailable") : feedCursors[item.id] ? "More pages available" : item.historyApiBase ? "No next page reported" : "Not indexed";
+    return { ...item, count: feedTransactions.filter(tx => tx.chainId === item.id).length, oldest, latest, status };
+  });
+  const hasPartialHistory = CHAINS.some(item => !item.historyApiBase || feedErrors[item.id] || feedCursors[item.id]);
+  const formatObservedDate = date => date ? date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
   return <section className="wallet-intel">
     <div className="wallet-intel-heading">
       <span className="section-kicker">PUBLIC ON-CHAIN DATA · NO WALLET CONNECTION REQUIRED</span>
@@ -356,9 +364,9 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         <article className="wallet-analytics-kpi"><span className="wallet-kpi-label">ACTIVE MONTHS</span><strong>{activeMonths.toLocaleString()}</strong><small>Months with recorded activity</small></article>
       </div>
       <div className="wallet-analytics-timeline">
-        <div className="wallet-timeline-point"><span className="wallet-timeline-dot first"/><div><small>FIRST OBSERVED</small><strong>{oldestObserved ? oldestObserved.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—"}</strong></div></div>
-        <div className="wallet-timeline-line"><span>{observedSpanDays ? observedSpanDays.toLocaleString() + " days observed" : "No date range yet"}</span></div>
-        <div className="wallet-timeline-point last"><span className="wallet-timeline-dot last"/><div><small>LAST ACTIVITY</small><strong>{latestObserved ? latestObserved.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—"}</strong></div></div>
+        <div className="wallet-timeline-point"><span className="wallet-timeline-dot first"/><div><small>OLDEST LOADED</small><strong>{formatObservedDate(oldestObserved)}</strong></div></div>
+        <div className="wallet-timeline-line"><span>{observedSpanDays ? observedSpanDays.toLocaleString() + " days in loaded records" : "No date range yet"}</span></div>
+        <div className="wallet-timeline-point last"><span className="wallet-timeline-dot last"/><div><small>LATEST LOADED</small><strong>{formatObservedDate(latestObserved)}</strong></div></div>
       </div>
       <div className="wallet-analytics-grid">
         <div className="wallet-analytics-panel wallet-analytics-panel-wide">
@@ -368,8 +376,8 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
             : <div className="wallet-activity-bars">{weeklyActivity.map(item => <div className="wallet-activity-bar-col" key={item.key} title={item.label + ": " + item.count + " transactions"}><div className="wallet-activity-bar-track"><i style={{ height: (item.count ? Math.max(5, item.count / maxWeeklyActivity * 100) : 2) + "%" }}/></div><small>{item.label}</small></div>)}</div>}
         </div>
         <div className="wallet-analytics-panel">
-          <div className="wallet-panel-heading"><div><span className="section-kicker">NETWORK MIX</span><h3>By network</h3></div><span>Indexed</span></div>
-          <div className="wallet-network-breakdown">{chainActivityCounts.map(item => <div key={item.id}><i style={{ background: item.color }}/><span>{item.name}</span><strong>{item.count.toLocaleString()}</strong></div>)}</div>
+          <div className="wallet-panel-heading"><div><span className="section-kicker">NETWORK COVERAGE</span><h3>History by network</h3></div><span>Loaded records</span></div>
+          <div className="wallet-network-breakdown">{chainActivityCounts.map(item => <div key={item.id} className="wallet-analytics-network-row"><i style={{ background: item.color }}/><span>{item.name}<small>{item.status} · {formatObservedDate(item.oldest)} — {formatObservedDate(item.latest)}</small></span><strong>{item.count.toLocaleString()}</strong></div>)}</div>
           <div className="wallet-network-total"><span>Total indexed</span><strong>{feedTransactions.length.toLocaleString()}</strong></div>
         </div>
       </div>
@@ -387,7 +395,9 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         <div className="wallet-panel-heading"><div><span className="section-kicker">LONG-TERM TREND</span><h3>Monthly activity</h3></div><span>Last 12 months</span></div>
         <div className="wallet-monthly-chart">{monthlyActivity.map(item => <div key={item.key} title={item.label + ": " + item.count + " transactions"}><strong>{item.count ? item.count.toLocaleString() : ""}</strong><i style={{ height: (item.count ? Math.max(4, item.count / maxMonthlyActivity * 100) : 2) + "%" }}/><small>{item.label}</small></div>)}</div>
       </div>
-      <p className="wallet-analytics-note">Важно: это не подтверждённый возраст кошелька. First observed и период наблюдения показывают только самую раннюю и позднюю даты среди загруженных записей. Данные ограничены доступностью индексаторов и текущей глубиной пагинации; используйте Load more во вкладке Multichain Activity для расширения истории. Base history пока недоступна без защищённого серверного индексатора.</p>
+      <p className="wallet-analytics-note">{hasPartialHistory
+        ? "Частичная история: даты выше — только самая ранняя и поздняя среди уже загруженных записей, а не первая и последняя транзакции кошелька и не его возраст. Для сетей с доступными следующими страницами нажмите Load more во вкладке Multichain Activity. Base помечен как Not indexed, поскольку безопасный серверный индексатор ещё не подключён."
+        : "Показан диапазон дат среди записей, полученных индексаторами. Даже если API не сообщает следующую страницу, это не подтверждает дату создания кошелька или его полный исторический возраст."}</p>
     </section>}
     <div className="wallet-intel-footnote">Проверка адреса не требует подключения кошелька и не запрашивает подпись или транзакцию. Base — mainnet; LitVM и GIWA — testnet.</div>
   </section>;
