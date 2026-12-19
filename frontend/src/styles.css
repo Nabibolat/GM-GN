@@ -282,3 +282,44 @@ body:has(.app.night-mode){background:#0b1226}
 .night-mode .wallet-history-tabs button.active{background:#17213c;border-color:#4b608a;color:#a8f0ce}
 .night-mode .wallet-history-tabs button.active span{background:#244a43;color:#a8f0ce}
 @media(max-width:480px){.wallet-history-tabs{gap:5px}.wallet-history-tabs button{font-size:10px;padding:7px 5px;gap:5px}}
+
+
+/* Wallet analytics and activity heatmap */
+.wallet-analytics{margin-top:18px;padding:20px;border:1px solid #e7e9df;border-radius:15px;background:#fff}
+.wallet-analytics-heading{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:16px}
+.wallet-analytics-heading h2{font:600 20px 'Space Grotesk',sans-serif;margin:5px 0 0}
+.wallet-analytics-heading>span,.wallet-analytics-subheading>span{font:10px 'DM Mono',monospace;color:#8a9485}
+.wallet-analytics-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.wallet-analytics-metrics>div{min-width:0;padding:13px 10px;border-radius:9px;background:#f6f8f1;display:flex;flex-direction:column;gap:6px}
+.wallet-analytics-metrics strong{font:600 19px 'Space Grotesk',sans-serif;color:#354235;overflow-wrap:anywhere}
+.wallet-analytics-metrics span{font-size:9px;line-height:1.4;color:#879184}
+.wallet-analytics-subheading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:21px 0 10px}
+.wallet-analytics-subheading strong{font:600 12px 'Space Grotesk',sans-serif;color:#354235}
+.wallet-network-breakdown{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wallet-network-breakdown>div{display:flex;align-items:center;gap:7px;min-width:0;padding:10px;border:1px solid #edf0e9;border-radius:8px;font-size:10px;color:#68745f}
+.wallet-network-breakdown i{width:8px;height:8px;flex:0 0 8px;border-radius:50%}
+.wallet-network-breakdown span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wallet-network-breakdown strong{margin-left:auto;font:600 12px 'DM Mono',monospace;color:#354235}
+.wallet-calendar-wrap{padding:12px 10px;border:1px solid #edf0e9;border-radius:9px;overflow:hidden}
+.wallet-calendar-months{display:flex;justify-content:space-between;gap:5px;margin:0 0 8px 18px;color:#899384;font:9px 'DM Mono',monospace}
+.wallet-calendar{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,11px);grid-auto-columns:minmax(0,1fr);gap:4px;overflow:hidden}
+.wallet-calendar-day,.wallet-calendar-legend i{display:block;width:100%;height:11px;border-radius:2px;background:#edf0e9}
+.wallet-calendar-day.level-1,.wallet-calendar-legend i.level-1{background:#c9e8d0}
+.wallet-calendar-day.level-2,.wallet-calendar-legend i.level-2{background:#8fd0a2}
+.wallet-calendar-day.level-3,.wallet-calendar-legend i.level-3{background:#50ad70}
+.wallet-calendar-day.level-4,.wallet-calendar-legend i.level-4{background:#247b4a}
+.wallet-calendar-legend{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin-top:9px;color:#899384;font:9px 'DM Mono',monospace}
+.wallet-calendar-legend i{width:11px;height:11px}
+.wallet-analytics-note{margin:12px 0 0;color:#899384;font-size:10px;line-height:1.6}
+.night-mode .wallet-analytics{background:#17213ccc;border-color:#3a496d}
+.night-mode .wallet-analytics-heading h2,.night-mode .wallet-analytics-subheading strong,.night-mode .wallet-analytics-metrics strong,.night-mode .wallet-network-breakdown strong{color:#edf1ff}
+.night-mode .wallet-analytics-heading>span,.night-mode .wallet-analytics-subheading>span,.night-mode .wallet-analytics-metrics span,.night-mode .wallet-analytics-note{color:#a7b3d2}
+.night-mode .wallet-analytics-metrics>div{background:#202c4b}
+.night-mode .wallet-network-breakdown>div,.night-mode .wallet-calendar-wrap{border-color:#34415f}
+.night-mode .wallet-network-breakdown>div{color:#a7b3d2}
+.night-mode .wallet-calendar-day,.night-mode .wallet-calendar-legend i{background:#303e60}
+.night-mode .wallet-calendar-day.level-1,.night-mode .wallet-calendar-legend i.level-1{background:#315c50}
+.night-mode .wallet-calendar-day.level-2,.night-mode .wallet-calendar-legend i.level-2{background:#32765d}
+.night-mode .wallet-calendar-day.level-3,.night-mode .wallet-calendar-legend i.level-3{background:#399b70}
+.night-mode .wallet-calendar-day.level-4,.night-mode .wallet-calendar-legend i.level-4{background:#64c995}
+@media(max-width:650px){.wallet-analytics{padding:15px}.wallet-analytics-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.wallet-network-breakdown{grid-template-columns:1fr}.wallet-calendar-wrap{padding:10px 7px}.wallet-calendar{grid-template-rows:repeat(7,9px);gap:3px}.wallet-calendar-day{height:9px}.wallet-calendar-months{font-size:8px}}
