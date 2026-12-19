@@ -124,11 +124,11 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       </div>
       <div className="wallet-metric-grid">
         <div className="wallet-metric"><Wallet size={17}/><strong>{result.balance} {result.chain.symbol}</strong><span>Native balance</span></div>
-        <div className="wallet-metric"><Activity size={17}/><strong>{result.nonce.toLocaleString()}</strong><span>Outgoing transaction count (nonce)</span></div>
+        <div className="wallet-metric"><Activity size={17}/><strong>{result.nonce.toLocaleString()}</strong><span>Account nonce (RPC)</span></div>
         <div className="wallet-metric"><Clock3 size={17}/><strong>Block {result.blockNumber.toLocaleString()}</strong><span>Latest network block at check</span></div>
         <div className="wallet-metric"><ShieldCheck size={17}/><strong>{result.accountType}</strong><span>Address type</span></div>
       </div>
-      <div className="wallet-data-note">Данные получены напрямую из публичного RPC {result.chain.name}. Nonce — счётчик исходящих транзакций аккаунта, а не число всех входящих и исходящих операций.</div>
+      <div className="wallet-data-note">Данные получены напрямую из публичного RPC {result.chain.name}. Nonce — сетевой счётчик аккаунта из RPC. Он не равен числу всех входящих и исходящих операций; для контрактных адресов его нельзя трактовать как число обычных исходящих транзакций.</div>
       {checkedAt && <div className="wallet-checked-at">Updated {checkedAt.toLocaleString()}</div>}
     </div>}
     {result && <section className="wallet-history">
