@@ -268,3 +268,17 @@ body:has(.app.night-mode){background:#0b1226}
 .wallet-token-contract{color:#788473}
 .night-mode .wallet-tx-details,.night-mode .wallet-token-contract{color:#a7b3d2}
 .night-mode .wallet-tx-details a{color:#a8f0ce}
+
+
+.wallet-history-tabs{display:flex;gap:8px;margin:18px 0 0;padding:5px;border:1px solid #e7e9df;border-radius:12px;background:#f6f8f1}
+.wallet-history-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-height:42px;padding:8px 12px;border:1px solid transparent;border-radius:8px;background:transparent;color:#66715f;font-size:12px;font-weight:700;cursor:pointer;transition:background .18s,border-color .18s,color .18s}
+.wallet-history-tabs button span{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;border-radius:10px;background:#e8ecdf;color:#68745f;font:10px 'DM Mono',monospace}
+.wallet-history-tabs button.active{border-color:#dfe5dc;background:#fff;color:#287a49;box-shadow:0 1px 3px #1a2a1010}
+.wallet-history-tabs button.active span{background:#e5f3e8;color:#287a49}
+.wallet-history-tabs button:focus-visible{outline:2px solid #27804b;outline-offset:2px}
+.night-mode .wallet-history-tabs{background:#202c4b;border-color:#3a496d}
+.night-mode .wallet-history-tabs button{color:#a7b3d2}
+.night-mode .wallet-history-tabs button span{background:#303e60;color:#a7b3d2}
+.night-mode .wallet-history-tabs button.active{background:#17213c;border-color:#4b608a;color:#a8f0ce}
+.night-mode .wallet-history-tabs button.active span{background:#244a43;color:#a8f0ce}
+@media(max-width:480px){.wallet-history-tabs{gap:5px}.wallet-history-tabs button{font-size:10px;padding:7px 5px;gap:5px}}
