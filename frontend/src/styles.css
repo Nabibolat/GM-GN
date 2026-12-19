@@ -259,3 +259,12 @@ body:has(.app.night-mode){background:#0b1226}
 .wallet-feed-filters{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0 16px}
 .wallet-feed-filters label{display:flex;flex-direction:column;gap:6px;flex:1;min-width:170px;color:var(--muted,#777);font-size:11px}
 .wallet-feed-filters select{width:100%;min-height:38px;padding:8px 11px;border:1px solid var(--border,#e5e3da);border-radius:9px;background:var(--surface,#fff);color:inherit;font:inherit}
+
+
+/* Token transfer provenance links */
+.wallet-tx-details{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:9px;color:#899384;overflow-wrap:anywhere}
+.wallet-tx-details a{display:inline-flex;align-items:center;gap:3px;color:#27804b;text-decoration:none}
+.wallet-tx-details a:hover{text-decoration:underline}
+.wallet-token-contract{color:#788473}
+.night-mode .wallet-tx-details,.night-mode .wallet-token-contract{color:#a7b3d2}
+.night-mode .wallet-tx-details a{color:#a8f0ce}
