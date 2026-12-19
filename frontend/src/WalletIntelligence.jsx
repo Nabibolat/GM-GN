@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { JsonRpcProvider, formatEther, isAddress } from "ethers";
+import { JsonRpcProvider, formatEther, formatUnits, isAddress } from "ethers";
 import { Search, RefreshCw, ExternalLink, Wallet, Clock3, Activity, ShieldCheck, AlertCircle } from "lucide-react";
 
 const CHAINS = [
@@ -32,6 +32,10 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   const [feedLoading, setFeedLoading] = useState(false);
   const [feedChainFilter, setFeedChainFilter] = useState("all");
   const [feedDirectionFilter, setFeedDirectionFilter] = useState("all");
+  const [tokenTransfers, setTokenTransfers] = useState([]);
+  const [tokenCursors, setTokenCursors] = useState({});
+  const [tokenErrors, setTokenErrors] = useState({});
+  const [tokenLoading, setTokenLoading] = useState(false);
   const chain = CHAINS.find(item => item.id === chainId);
 
   useEffect(() => { if (connectedAccount) setAddress(connectedAccount); }, [connectedAccount]);
@@ -47,6 +51,9 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     setFeedTransactions([]);
     setFeedCursors({});
     setFeedErrors({});
+    setTokenTransfers([]);
+    setTokenCursors({});
+    setTokenErrors({});
     if (!isAddress(address.trim())) {
       setError("Введите корректный EVM-адрес, начинающийся с 0x.");
       return;
@@ -92,8 +99,55 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     }
   }
 
+  async function fetchChainTokenTransfers(selected, walletAddress, cursor = null) {
+    if (!selected.historyApiBase) return { chainId: selected.id, items: [], cursor: null, error: selected.historyNote || "Token transfer API не настроен." };
+    try {
+      const query = cursor ? "?" + new URLSearchParams(cursor).toString() : "";
+      const response = await fetch(selected.historyApiBase + "/addresses/" + walletAddress + "/token-transfers" + query, { headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error("Token API вернул HTTP " + response.status);
+      const payload = await response.json();
+      if (!Array.isArray(payload.items)) throw new Error("Неожиданный формат token-transfer API.");
+      return { chainId: selected.id, items: payload.items.map(item => ({
+        ...item,
+        chainId: selected.id,
+        chainName: selected.name,
+        explorer: selected.explorer,
+        incoming: item.to?.hash?.toLowerCase() === walletAddress.toLowerCase(),
+        outgoing: item.from?.hash?.toLowerCase() === walletAddress.toLowerCase()
+      })), cursor: payload.next_page_params || null, error: "" };
+    } catch (e) {
+      return { chainId: selected.id, items: [], cursor: null, error: e?.message || "Не удалось получить token transfers. Возможны ограничения API или CORS." };
+    }
+  }
+
+  async function loadMultichainTokenTransfers(walletAddress, cursors = null, append = false) {
+    setTokenLoading(true);
+    const results = await Promise.all(CHAINS.map(selected => append && !cursors?.[selected.id]
+      ? Promise.resolve({ chainId: selected.id, items: [], cursor: undefined, error: "", skipped: true })
+      : fetchChainTokenTransfers(selected, walletAddress, cursors?.[selected.id] || null)));
+    const additions = results.flatMap(result => result.items);
+    setTokenTransfers(current => {
+      const combined = append ? [...current, ...additions] : additions;
+      const unique = new Map();
+      combined.forEach(item => unique.set(item.chainId + ":" + (item.transaction_hash || item.tx_hash) + ":" + (item.log_index ?? item.index ?? "") + ":" + (item.token?.address?.hash || item.token?.address || ""), item));
+      return [...unique.values()].sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
+    });
+    setTokenCursors(current => {
+      const next = { ...(append ? current : {}) };
+      results.forEach(result => { if (result.skipped) return; if (result.cursor) next[result.chainId] = result.cursor; else delete next[result.chainId]; });
+      return next;
+    });
+    setTokenErrors(Object.fromEntries(results.filter(result => result.error).map(result => [result.chainId, result.error])));
+    setTokenLoading(false);
+  }
+
+  function loadMoreTokenTransfers() {
+    if (Object.keys(tokenCursors).length && !tokenLoading) loadMultichainTokenTransfers(address.trim(), tokenCursors, true);
+  }
+
   async function loadMultichainHistory(walletAddress, cursors = null, append = false) {
     setFeedLoading(true);
+    const tokenPromise = loadMultichainTokenTransfers(walletAddress);
     const results = await Promise.all(CHAINS.map(selected => append && !cursors?.[selected.id] ? Promise.resolve({ chainId: selected.id, items: [], cursor: undefined, error: "", skipped: true }) : fetchChainTransactions(selected, walletAddress, cursors?.[selected.id] || null)));
     const additions = results.flatMap(result => result.items);
     setFeedTransactions(current => {
@@ -109,6 +163,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     });
     setFeedErrors(Object.fromEntries(results.filter(result => result.error).map(result => [result.chainId, result.error])));
     setFeedLoading(false);
+    await tokenPromise;
   }
 
   function loadMoreMultichain() {
@@ -164,7 +219,8 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       {!feedLoading && feedTransactions.length === 0 && <div className="wallet-api-note">История пока не возвращена доступными индексаторами. Это не означает нулевую активность.</div>}
       <div className="wallet-tx-list">
         {feedTransactions.filter(tx => (feedChainFilter === "all" || String(tx.chainId) === feedChainFilter) && (feedDirectionFilter === "all" || (feedDirectionFilter === "in" ? tx.incoming : tx.outgoing))).map(tx => {
-          const valueWei = BigInt(tx.value || "0");\n          const value = Number(formatEther(valueWei));\n          const direction = tx.incoming ? "IN" : tx.outgoing ? "OUT" : "RELATED";\n          const valueLabel = valueWei === 0n && tx.to?.hash ? "Contract call · no native transfer" : value.toLocaleString(undefined,{maximumFractionDigits:6}) + " " + tx.symbol;
+          const valueWei = BigInt(tx.value || "0");
+          const value = Number(formatEther(valueWei));\n          const direction = tx.incoming ? "IN" : tx.outgoing ? "OUT" : "RELATED";\n          const valueLabel = valueWei === 0n && tx.to?.hash ? "Contract call · no native transfer" : value.toLocaleString(undefined,{maximumFractionDigits:6}) + " " + tx.symbol;
           return <div className="wallet-tx-row" key={tx.chainId + ":" + tx.hash}>
             <span className={direction === "IN" ? "wallet-tx-direction in" : "wallet-tx-direction out"}>{direction}</span>
             <div className="wallet-tx-main"><strong>{tx.method || (tx.to?.hash ? "Transfer / contract call" : "Contract creation")}</strong><span>{tx.chainName} · {tx.timestamp ? new Date(tx.timestamp).toLocaleString() : "Time unavailable"} · {short(tx.from?.hash || "")} → {short(tx.to?.hash || "Contract creation")}</span></div>
@@ -174,6 +230,31 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       </div>
       {Object.keys(feedCursors).length > 0 && <button className="wallet-load-more" type="button" disabled={feedLoading} onClick={loadMoreMultichain}>{feedLoading ? "Loading…" : "Load more across networks"}</button>}
       <div className="wallet-api-note">Base history requires a secure server-side indexer/proxy. Missing history is shown as unavailable, never as zero activity.</div>
+    </section>}
+    {result && <section className="wallet-history token-history">
+      <div className="wallet-history-heading"><div><span className="section-kicker">ERC-20 INDEXERS</span><h2>Token Transfers</h2></div><span>{tokenTransfers.length} loaded</span></div>
+      {tokenLoading && <div className="wallet-api-note">Loading token transfers across supported networks…</div>}
+      {Object.entries(tokenErrors).map(([id, message]) => <div className="wallet-api-note" key={id}><strong>{CHAINS.find(item => item.id === Number(id))?.name || "Network"}:</strong> {message}</div>)}
+      {!tokenLoading && tokenTransfers.length === 0 && <div className="wallet-api-note">Token transfer history is not available from one or more explorers yet. An empty result is not proof that the wallet holds no tokens.</div>}
+      <div className="wallet-tx-list">
+        {tokenTransfers.map(item => {
+          const raw = item.total?.value ?? item.total?.amount ?? item.amount ?? "0";
+          const decimals = Number(item.total?.decimals ?? item.token?.decimals ?? 18);
+          let tokenAmount = "0";
+          try { tokenAmount = formatUnits(BigInt(raw), Number.isFinite(decimals) ? decimals : 18); } catch { tokenAmount = String(raw); }
+          const symbol = item.token?.symbol || item.token?.name || "Unknown token";
+          const txHash = item.transaction_hash || item.tx_hash;
+          const tokenAddress = item.token?.address?.hash || item.token?.address || "";
+          const direction = item.incoming ? "IN" : item.outgoing ? "OUT" : "RELATED";
+          return <div className="wallet-tx-row" key={item.chainId + ":" + txHash + ":" + (item.log_index ?? item.index ?? "") + ":" + tokenAddress}>
+            <span className={direction === "IN" ? "wallet-tx-direction in" : "wallet-tx-direction out"}>{direction}</span>
+            <div className="wallet-tx-main"><strong>{symbol}</strong><span>{item.chainName} · {item.timestamp ? new Date(item.timestamp).toLocaleString() : "Time unavailable"} · {short(tokenAddress)}</span></div>
+            <div className="wallet-tx-value"><strong>{Number(tokenAmount).toLocaleString(undefined,{maximumFractionDigits:8})} {symbol}</strong><a href={item.explorer + "/tx/" + txHash} target="_blank" rel="noreferrer">View <ExternalLink size={11}/></a></div>
+          </div>;
+        })}
+      </div>
+      {Object.keys(tokenCursors).length > 0 && <button className="wallet-load-more" type="button" disabled={tokenLoading} onClick={loadMoreTokenTransfers}>{tokenLoading ? "Loading…" : "Load more token transfers"}</button>}
+      <div className="wallet-api-note">Token transfers are explorer-indexed ERC-20 events. Native coin transfers and internal contract movements are tracked separately.</div>
     </section>}
     <div className="wallet-coming">
       <div className="wallet-coming-title"><Activity size={18}/><strong>Advanced analytics</strong><span>Next phase</span></div>
