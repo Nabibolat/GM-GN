@@ -239,6 +239,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     {result && <div className="wallet-history-tabs" role="tablist" aria-label="Wallet history">
       <button type="button" role="tab" aria-selected={historyTab === "activity"} className={historyTab === "activity" ? "active" : ""} onClick={() => setHistoryTab("activity")}>Multichain Activity <span>{feedTransactions.length}</span></button>
       <button type="button" role="tab" aria-selected={historyTab === "tokens"} className={historyTab === "tokens" ? "active" : ""} onClick={() => setHistoryTab("tokens")}>Token Transfers <span>{visibleTokenTransfers.length}</span></button>
+      <button type="button" role="tab" aria-selected={historyTab === "analytics"} className={historyTab === "analytics" ? "active" : ""} onClick={() => setHistoryTab("analytics")}>Wallet Analytics</button>
     </div>}
     {result && historyTab === "activity" && <section className="wallet-history">
       <div className="wallet-history-heading"><div><span className="section-kicker">CROSS-CHAIN INDEXERS</span><h2>Multichain Activity</h2></div><span>{feedTransactions.length} loaded</span></div>
@@ -304,7 +305,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       {Object.keys(tokenCursors).length > 0 && <button className="wallet-load-more" type="button" disabled={tokenLoading} onClick={loadMoreTokenTransfers}>{tokenLoading ? "Loading…" : "Load more token transfers"}</button>}
       <div className="wallet-api-note">Token transfers are explorer-indexed ERC-20 events. Zero-value Transfer events are hidden from this list to avoid presenting them as meaningful token movements. Native coin transfers and internal contract movements are tracked separately.</div>
     </section>}
-    {result && <section className="wallet-analytics">
+    {result && historyTab === "analytics" && <section className="wallet-analytics">
       <div className="wallet-analytics-heading"><div><span className="section-kicker">ON-CHAIN OVERVIEW</span><h2>Wallet Analytics</h2></div><span>{feedLoading ? "Updating…" : "Loaded data"}</span></div>
       <div className="wallet-analytics-metrics">
         <div><strong>{feedTransactions.length.toLocaleString()}</strong><span>Transactions loaded</span></div>
