@@ -86,7 +86,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       if (!response.ok) throw new Error("Explorer API вернул HTTP " + response.status);
       const payload = await response.json();
       if (!Array.isArray(payload.items)) throw new Error("Неожиданный формат ответа Explorer API.");
-      return { chainId: selected.id, items: payload.items.map(tx => ({ ...tx, chainId: selected.id, chainName: selected.name, symbol: selected.symbol, explorer: selected.explorer, incoming: tx.to?.hash?.toLowerCase() === walletAddress.toLowerCase() })), cursor: payload.next_page_params || null, error: "" };
+      return { chainId: selected.id, items: payload.items.map(tx => ({ ...tx, chainId: selected.id, chainName: selected.name, symbol: selected.symbol, explorer: selected.explorer, incoming: tx.to?.hash?.toLowerCase() === walletAddress.toLowerCase(), outgoing: tx.from?.hash?.toLowerCase() === walletAddress.toLowerCase() })), cursor: payload.next_page_params || null, error: "" };
     } catch (e) {
       return { chainId: selected.id, items: [], cursor: null, error: e?.message || "Не удалось получить историю. Возможны ограничения API или CORS." };
     }
@@ -163,12 +163,12 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       {feedLoading && <div className="wallet-api-note">Loading activity across Base, LitVM and GIWA…</div>}
       {!feedLoading && feedTransactions.length === 0 && <div className="wallet-api-note">История пока не возвращена доступными индексаторами. Это не означает нулевую активность.</div>}
       <div className="wallet-tx-list">
-        {feedTransactions.filter(tx => (feedChainFilter === "all" || String(tx.chainId) === feedChainFilter) && (feedDirectionFilter === "all" || (feedDirectionFilter === "in" ? tx.incoming : !tx.incoming))).map(tx => {
-          const value = Number(formatEther(BigInt(tx.value || "0")));
+        {feedTransactions.filter(tx => (feedChainFilter === "all" || String(tx.chainId) === feedChainFilter) && (feedDirectionFilter === "all" || (feedDirectionFilter === "in" ? tx.incoming : tx.outgoing))).map(tx => {
+          const valueWei = BigInt(tx.value || "0");\n          const value = Number(formatEther(valueWei));\n          const direction = tx.incoming ? "IN" : tx.outgoing ? "OUT" : "RELATED";\n          const valueLabel = valueWei === 0n && tx.to?.hash ? "Contract call · no native transfer" : value.toLocaleString(undefined,{maximumFractionDigits:6}) + " " + tx.symbol;
           return <div className="wallet-tx-row" key={tx.chainId + ":" + tx.hash}>
-            <span className={tx.incoming ? "wallet-tx-direction in" : "wallet-tx-direction out"}>{tx.incoming ? "IN" : "OUT"}</span>
+            <span className={direction === "IN" ? "wallet-tx-direction in" : "wallet-tx-direction out"}>{direction}</span>
             <div className="wallet-tx-main"><strong>{tx.method || (tx.to?.hash ? "Transfer / contract call" : "Contract creation")}</strong><span>{tx.chainName} · {tx.timestamp ? new Date(tx.timestamp).toLocaleString() : "Time unavailable"} · {short(tx.from?.hash || "")} → {short(tx.to?.hash || "Contract creation")}</span></div>
-            <div className="wallet-tx-value"><strong>{value.toLocaleString(undefined,{maximumFractionDigits:6})} {tx.symbol}</strong><a href={tx.explorer + "/tx/" + tx.hash} target="_blank" rel="noreferrer">View <ExternalLink size={11}/></a></div>
+            <div className="wallet-tx-value"><strong>{valueLabel}</strong><a href={tx.explorer + "/tx/" + tx.hash} target="_blank" rel="noreferrer">View <ExternalLink size={11}/></a></div>
           </div>;
         })}
       </div>
