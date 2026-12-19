@@ -26,6 +26,12 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [historyUnavailable, setHistoryUnavailable] = useState("");
+  const [feedTransactions, setFeedTransactions] = useState([]);
+  const [feedCursors, setFeedCursors] = useState({});
+  const [feedErrors, setFeedErrors] = useState({});
+  const [feedLoading, setFeedLoading] = useState(false);
+  const [feedChainFilter, setFeedChainFilter] = useState("all");
+  const [feedDirectionFilter, setFeedDirectionFilter] = useState("all");
   const chain = CHAINS.find(item => item.id === chainId);
 
   useEffect(() => { if (connectedAccount) setAddress(connectedAccount); }, [connectedAccount]);
@@ -38,6 +44,9 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     setNextPage(null);
     setHistoryError("");
     setHistoryUnavailable("");
+    setFeedTransactions([]);
+    setFeedCursors({});
+    setFeedErrors({});
     if (!isAddress(address.trim())) {
       setError("Введите корректный EVM-адрес, начинающийся с 0x.");
       return;
@@ -60,8 +69,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         chain: selected
       });
       setCheckedAt(new Date());
-      if (selected.historyApiBase) await loadTransactions(selected, address.trim(), null, true);
-      else setHistoryUnavailable(selected.historyNote || "Исторический API для этой сети пока не настроен.");
+      await loadMultichainHistory(address.trim());
     } catch (e) {
       setError(e?.shortMessage || e?.message || "Не удалось получить данные RPC. Попробуйте позже.");
     } finally {
@@ -70,27 +78,41 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     }
   }
 
-  async function loadTransactions(selected, walletAddress, cursor, replace = false) {
-    if (!selected.historyApiBase) {
-      setHistoryUnavailable(selected.historyNote || "Исторический API для этой сети пока не настроен.");
-      return;
-    }
-    setHistoryLoading(true);
-    setHistoryError("");
+  async function fetchChainTransactions(selected, walletAddress, cursor = null) {
+    if (!selected.historyApiBase) return { chainId: selected.id, items: [], cursor: null, error: selected.historyNote || "Исторический API не настроен." };
     try {
       const query = cursor ? "?" + new URLSearchParams(cursor).toString() : "";
       const response = await fetch(selected.historyApiBase + "/addresses/" + walletAddress + "/transactions" + query, { headers: { Accept: "application/json" } });
       if (!response.ok) throw new Error("Explorer API вернул HTTP " + response.status);
       const payload = await response.json();
       if (!Array.isArray(payload.items)) throw new Error("Неожиданный формат ответа Explorer API.");
-      setTransactions(current => replace ? payload.items : [...current, ...payload.items]);
-      setNextPage(payload.next_page_params || null);
-      setHistoryUnavailable("");
+      return { chainId: selected.id, items: payload.items.map(tx => ({ ...tx, chainId: selected.id, chainName: selected.name, symbol: selected.symbol, explorer: selected.explorer, incoming: tx.to?.hash?.toLowerCase() === walletAddress.toLowerCase() })), cursor: payload.next_page_params || null, error: "" };
     } catch (e) {
-      setHistoryError(e?.message || "Не удалось получить историю. Возможны ограничения API или CORS.");
-    } finally {
-      setHistoryLoading(false);
+      return { chainId: selected.id, items: [], cursor: null, error: e?.message || "Не удалось получить историю. Возможны ограничения API или CORS." };
     }
+  }
+
+  async function loadMultichainHistory(walletAddress, cursors = null, append = false) {
+    setFeedLoading(true);
+    const results = await Promise.all(CHAINS.map(selected => fetchChainTransactions(selected, walletAddress, cursors?.[selected.id] || null)));
+    const additions = results.flatMap(result => result.items);
+    setFeedTransactions(current => {
+      const combined = append ? [...current, ...additions] : additions;
+      const unique = new Map();
+      combined.forEach(tx => unique.set(tx.chainId + ":" + tx.hash, tx));
+      return [...unique.values()].sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime());
+    });
+    setFeedCursors(current => {
+      const next = { ...(append ? current : {}) };
+      results.forEach(result => { if (result.cursor) next[result.chainId] = result.cursor; else delete next[result.chainId]; });
+      return next;
+    });
+    setFeedErrors(Object.fromEntries(results.filter(result => result.error).map(result => [result.chainId, result.error])));
+    setFeedLoading(false);
+  }
+
+  function loadMoreMultichain() {
+    if (Object.keys(feedCursors).length && !feedLoading) loadMultichainHistory(address.trim(), feedCursors, true);
   }
   return <section className="wallet-intel">
     <div className="wallet-intel-heading">
@@ -132,25 +154,27 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       {checkedAt && <div className="wallet-checked-at">Updated {checkedAt.toLocaleString()}</div>}
     </div>}
     {result && <section className="wallet-history">
-      <div className="wallet-history-heading"><div><span className="section-kicker">EXPLORER INDEXER</span><h2>Transaction History</h2></div><span>{transactions.length} loaded</span></div>
-      {historyUnavailable && <div className="wallet-api-note">{historyUnavailable}</div>}
-      {historyError && <div className="wallet-error"><AlertCircle size={16}/>{historyError}</div>}
-      {!historyUnavailable && !historyError && transactions.length === 0 && !historyLoading && <div className="wallet-api-note">История пока не возвращена индексатором. Это не означает нулевую активность.</div>}
-      {transactions.length > 0 && <div className="wallet-tx-list">
-        {transactions.map(tx => {
-          const incoming = tx.to?.hash?.toLowerCase() === address.trim().toLowerCase();
+      <div className="wallet-history-heading"><div><span className="section-kicker">CROSS-CHAIN INDEXERS</span><h2>Multichain Activity</h2></div><span>{feedTransactions.length} loaded</span></div>
+      <div className="wallet-feed-filters">
+        <label>Network<select value={feedChainFilter} onChange={e => setFeedChainFilter(e.target.value)}><option value="all">All networks</option>{CHAINS.map(item => <option value={String(item.id)} key={item.id}>{item.name}</option>)}</select></label>
+        <label>Direction<select value={feedDirectionFilter} onChange={e => setFeedDirectionFilter(e.target.value)}><option value="all">All activity</option><option value="in">Incoming (IN)</option><option value="out">Outgoing (OUT)</option></select></label>
+      </div>
+      {Object.entries(feedErrors).map(([id, message]) => <div className="wallet-api-note" key={id}><strong>{CHAINS.find(item => item.id === Number(id))?.name || "Network"}:</strong> {message}</div>)}
+      {feedLoading && <div className="wallet-api-note">Loading activity across Base, LitVM and GIWA…</div>}
+      {!feedLoading && feedTransactions.length === 0 && <div className="wallet-api-note">История пока не возвращена доступными индексаторами. Это не означает нулевую активность.</div>}
+      <div className="wallet-tx-list">
+        {feedTransactions.filter(tx => (feedChainFilter === "all" || String(tx.chainId) === feedChainFilter) && (feedDirectionFilter === "all" || (feedDirectionFilter === "in" ? tx.incoming : !tx.incoming))).map(tx => {
           const value = Number(formatEther(BigInt(tx.value || "0")));
-          return <div className="wallet-tx-row" key={tx.hash}>
-            <span className={incoming ? "wallet-tx-direction in" : "wallet-tx-direction out"}>{incoming ? "IN" : "OUT"}</span>
-            <div className="wallet-tx-main"><strong>{tx.method || (tx.to?.hash ? "Transfer / contract call" : "Contract creation")}</strong><span>{tx.timestamp ? new Date(tx.timestamp).toLocaleString() : "Time unavailable"} · {short(tx.from?.hash || "")} → {short(tx.to?.hash || "Contract creation")}</span></div>
-            <div className="wallet-tx-value"><strong>{value.toLocaleString(undefined,{maximumFractionDigits:6})} {result.chain.symbol}</strong><a href={result.chain.explorer + "/tx/" + tx.hash} target="_blank" rel="noreferrer">View <ExternalLink size={11}/></a></div>
+          return <div className="wallet-tx-row" key={tx.chainId + ":" + tx.hash}>
+            <span className={tx.incoming ? "wallet-tx-direction in" : "wallet-tx-direction out"}>{tx.incoming ? "IN" : "OUT"}</span>
+            <div className="wallet-tx-main"><strong>{tx.method || (tx.to?.hash ? "Transfer / contract call" : "Contract creation")}</strong><span>{tx.chainName} · {tx.timestamp ? new Date(tx.timestamp).toLocaleString() : "Time unavailable"} · {short(tx.from?.hash || "")} → {short(tx.to?.hash || "Contract creation")}</span></div>
+            <div className="wallet-tx-value"><strong>{value.toLocaleString(undefined,{maximumFractionDigits:6})} {tx.symbol}</strong><a href={tx.explorer + "/tx/" + tx.hash} target="_blank" rel="noreferrer">View <ExternalLink size={11}/></a></div>
           </div>;
         })}
-      </div>}
-      {nextPage && <button className="wallet-load-more" type="button" disabled={historyLoading} onClick={() => loadTransactions(result.chain,address.trim(),nextPage,false)}>{historyLoading ? "Loading…" : "Load more transactions"}</button>}
-      {historyLoading && <div className="wallet-api-note">Загружаем историю из Explorer API…</div>}
+      </div>
+      {Object.keys(feedCursors).length > 0 && <button className="wallet-load-more" type="button" disabled={feedLoading} onClick={loadMoreMultichain}>{feedLoading ? "Loading…" : "Load more across networks"}</button>}
+      <div className="wallet-api-note">Base history requires a secure server-side indexer/proxy. Missing history is shown as unavailable, never as zero activity.</div>
     </section>}
-
     <div className="wallet-coming">
       <div className="wallet-coming-title"><Activity size={18}/><strong>Advanced analytics</strong><span>Next phase</span></div>
       <div className="wallet-coming-grid">
