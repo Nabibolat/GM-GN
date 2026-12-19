@@ -36,6 +36,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   const [tokenCursors, setTokenCursors] = useState({});
   const [tokenErrors, setTokenErrors] = useState({});
   const [tokenLoading, setTokenLoading] = useState(false);
+  const [historyTab, setHistoryTab] = useState("activity");
   const chain = CHAINS.find(item => item.id === chainId);
 
   useEffect(() => { if (connectedAccount) setAddress(connectedAccount); }, [connectedAccount]);
@@ -216,7 +217,11 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <div className="wallet-data-note">Данные получены напрямую из публичного RPC {result.chain.name}. Nonce — сетевой счётчик аккаунта из RPC. Он не равен числу всех входящих и исходящих операций; для контрактных адресов его нельзя трактовать как число обычных исходящих транзакций.</div>
       {checkedAt && <div className="wallet-checked-at">Updated {checkedAt.toLocaleString()}</div>}
     </div>}
-    {result && <section className="wallet-history">
+    {result && <div className="wallet-history-tabs" role="tablist" aria-label="Wallet history">
+      <button type="button" role="tab" aria-selected={historyTab === "activity"} className={historyTab === "activity" ? "active" : ""} onClick={() => setHistoryTab("activity")}>Multichain Activity <span>{feedTransactions.length}</span></button>
+      <button type="button" role="tab" aria-selected={historyTab === "tokens"} className={historyTab === "tokens" ? "active" : ""} onClick={() => setHistoryTab("tokens")}>Token Transfers <span>{visibleTokenTransfers.length}</span></button>
+    </div>}
+    {result && historyTab === "activity" && <section className="wallet-history">
       <div className="wallet-history-heading"><div><span className="section-kicker">CROSS-CHAIN INDEXERS</span><h2>Multichain Activity</h2></div><span>{feedTransactions.length} loaded</span></div>
       <div className="wallet-feed-filters">
         <label>Network<select value={feedChainFilter} onChange={e => setFeedChainFilter(e.target.value)}><option value="all">All networks</option>{CHAINS.map(item => <option value={String(item.id)} key={item.id}>{item.name}</option>)}</select></label>
@@ -241,7 +246,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       {Object.keys(feedCursors).length > 0 && <button className="wallet-load-more" type="button" disabled={feedLoading} onClick={loadMoreMultichain}>{feedLoading ? "Loading…" : "Load more across networks"}</button>}
       <div className="wallet-api-note">Base history requires a secure server-side indexer/proxy. Missing history is shown as unavailable, never as zero activity.</div>
     </section>}
-    {result && <section className="wallet-history token-history">
+    {result && historyTab === "tokens" && <section className="wallet-history token-history">
       <div className="wallet-history-heading"><div><span className="section-kicker">ERC-20 INDEXERS</span><h2>Token Transfers</h2></div><span>{visibleTokenTransfers.length} transfers</span></div>
       {tokenLoading && <div className="wallet-api-note">Loading token transfers across supported networks…</div>}
       {Object.entries(tokenErrors).map(([id, message]) => <div className="wallet-api-note" key={id}><strong>{CHAINS.find(item => item.id === Number(id))?.name || "Network"}:</strong> {message}</div>)}
