@@ -80,6 +80,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       });
       setCheckedAt(new Date());
       await loadMultichainHistory(address.trim());
+      await loadFullLitVMHistory();
     } catch (e) {
       setError(e?.shortMessage || e?.message || "Не удалось получить данные RPC. Попробуйте позже.");
     } finally {
