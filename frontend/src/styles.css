@@ -254,3 +254,8 @@ body:has(.app.night-mode){background:#0b1226}
 .night-mode .wallet-tx-main span,.night-mode .wallet-history-heading>span{color:#a7b3d2}
 .night-mode .wallet-load-more{background:#202c4b;border-color:#3a496d;color:#a8f0ce}
 @media(max-width:650px){.wallet-history{padding:15px}.wallet-tx-row{grid-template-columns:38px minmax(0,1fr)}.wallet-tx-value{grid-column:2;flex-direction:row;justify-content:space-between;text-align:left}.wallet-tx-value a{justify-content:flex-start}}
+
+
+.wallet-feed-filters{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0 16px}
+.wallet-feed-filters label{display:flex;flex-direction:column;gap:6px;flex:1;min-width:170px;color:var(--muted,#777);font-size:11px}
+.wallet-feed-filters select{width:100%;min-height:38px;padding:8px 11px;border:1px solid var(--border,#e5e3da);border-radius:9px;background:var(--surface,#fff);color:inherit;font:inherit}
