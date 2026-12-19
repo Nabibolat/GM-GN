@@ -238,7 +238,37 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     } catch { return true; }
   });
   const activityDateKey = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+
   const analyticsTransactions = feedTransactions.filter(tx => tx.chainId === chainId);
+  const walletLower = address.trim().toLowerCase();
+  const deployedContracts = (() => {
+    const contracts = new Map();
+    analyticsTransactions.forEach(tx => {
+      const creator = tx.from?.hash?.toLowerCase();
+      const contractAddress = tx.created_contract?.hash || tx.created_contract_address;
+      if (creator !== walletLower || !contractAddress) return;
+      const key = contractAddress.toLowerCase();
+      if (!contracts.has(key)) contracts.set(key, {
+        address: contractAddress,
+        name: tx.created_contract?.name || tx.created_contract?.metadata?.name || "Smart contract",
+        deployedAt: tx.timestamp || null,
+        deploymentHash: tx.hash,
+        interactions: 0,
+        lastInteraction: tx.timestamp || null
+      });
+    });
+    analyticsTransactions.forEach(tx => {
+      const target = tx.to?.hash?.toLowerCase();
+      const creator = tx.from?.hash?.toLowerCase();
+      if (!target || creator !== walletLower || !contracts.has(target)) return;
+      const contract = contracts.get(target);
+      contract.interactions += 1;
+      if (!contract.lastInteraction || new Date(tx.timestamp || 0) > new Date(contract.lastInteraction)) contract.lastInteraction = tx.timestamp || contract.lastInteraction;
+    });
+    return [...contracts.values()].sort((a, b) => new Date(b.deployedAt || 0) - new Date(a.deployedAt || 0));
+  })();
+  const contractsHistoryComplete = Boolean(result && !feedCursors[chainId] && !feedErrors[chainId]);
+
   const datedActivity = analyticsTransactions.map(tx => ({ date: new Date(tx.timestamp || "") })).filter(item => Number.isFinite(item.date.getTime()));
   const activityByDay = datedActivity.reduce((counts, item) => {
     const key = activityDateKey(item.date);
@@ -342,7 +372,8 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     {result && <div className="wallet-history-tabs" role="tablist" aria-label="Wallet history">
       <button type="button" role="tab" aria-selected={historyTab === "activity"} className={historyTab === "activity" ? "active" : ""} onClick={() => setHistoryTab("activity")}>Multichain Activity <span>{feedTransactions.length}</span></button>
       <button type="button" role="tab" aria-selected={historyTab === "tokens"} className={historyTab === "tokens" ? "active" : ""} onClick={() => setHistoryTab("tokens")}>Token Transfers <span>{visibleTokenTransfers.length}</span></button>
-      <button type="button" role="tab" aria-selected={historyTab === "analytics"} className={historyTab === "analytics" ? "active" : ""} onClick={() => setHistoryTab("analytics")}>Wallet Analytics</button>
+      <button type="button" role="tab" aria-selected={historyTab === "analytics"} className={historyTab === "analytics" ? "active" : ""} onClick={() => setHistoryTab("analytics")}>Analytics</button>
+      <button type="button" role="tab" aria-selected={historyTab === "contracts"} className={historyTab === "contracts" ? "active" : ""} onClick={() => setHistoryTab("contracts")}>Contracts <span>{deployedContracts.length}</span></button>
     </div>}
     {result && historyTab === "activity" && <section className="wallet-history">
       <div className="wallet-history-heading"><div><span className="section-kicker">SELECTED NETWORK INDEXER</span><h2>{chain?.name} Activity</h2></div><span>{feedTransactions.length} loaded</span></div>
@@ -408,6 +439,28 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       </div>
       {Object.keys(tokenCursors).length > 0 && <button className="wallet-load-more" type="button" disabled={tokenLoading} onClick={loadMoreTokenTransfers}>{tokenLoading ? "Loading…" : "Load more token transfers"}</button>}
       <div className="wallet-api-note">Token transfers are explorer-indexed ERC-20 events. Zero-value Transfer events are hidden from this list to avoid presenting them as meaningful token movements. Native coin transfers and internal contract movements are tracked separately.</div>
+    </section>}
+
+    {result && historyTab === "contracts" && <section className="wallet-contracts">
+      <div className="wallet-history-heading">
+        <div><span className="section-kicker">CONTRACT DEPLOYMENTS · {chain?.name?.toUpperCase()}</span><h2>Deployed Contracts</h2></div>
+        <span>{deployedContracts.length} found</span>
+      </div>
+      <div className="wallet-contract-summary">
+        <div><strong>{deployedContracts.length}</strong><span>Contracts deployed by this wallet</span></div>
+        <div><strong>{deployedContracts.reduce((sum, item) => sum + item.interactions, 0).toLocaleString()}</strong><span>Calls to these contracts by this wallet</span></div>
+      </div>
+      {!contractsHistoryComplete && <div className="wallet-api-note">Список может быть неполным: загружено {analyticsTransactions.length.toLocaleString()} транзакций выбранной сети. Дождитесь окончания полной загрузки истории, чтобы увидеть все обнаруженные деплои и взаимодействия.</div>}
+      {feedErrors[chainId] && <div className="wallet-api-note">История не загружена полностью: {feedErrors[chainId]}</div>}
+      {contractsHistoryComplete && deployedContracts.length === 0 && <div className="wallet-api-note">В полной загруженной истории этой сети не найдено деплоев, отправленных с данного адреса.</div>}
+      <div className="wallet-contract-list">
+        {deployedContracts.map(contract => <article className="wallet-contract-card" key={contract.address}>
+          <div className="wallet-contract-card-head"><div><span className="wallet-contract-name">{contract.name}</span><a href={chain.explorer + "/address/" + contract.address} target="_blank" rel="noreferrer">{short(contract.address)} <ExternalLink size={11}/></a></div><span className="wallet-contract-count">{contract.interactions} calls</span></div>
+          <div className="wallet-contract-meta"><span>Deployed: {contract.deployedAt ? new Date(contract.deployedAt).toLocaleDateString() : "Date unavailable"}</span><span>Last interaction: {contract.lastInteraction ? new Date(contract.lastInteraction).toLocaleDateString() : "—"}</span></div>
+          <a className="wallet-contract-deploy-link" href={chain.explorer + "/tx/" + contract.deploymentHash} target="_blank" rel="noreferrer">Deployment transaction <ExternalLink size={11}/></a>
+        </article>)}
+      </div>
+      <div className="wallet-api-note">Счётчик calls учитывает транзакции этого кошелька, где адрес контракта указан получателем (to). Это не общее число транзакций контракта от всех пользователей сети.</div>
     </section>}
     {result && historyTab === "analytics" && <section className="wallet-analytics">
       <div className="wallet-analytics-hero">
