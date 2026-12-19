@@ -297,7 +297,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     const status = feedErrors[item.id] ? (item.historyApiBase ? "Error" : "Unavailable") : feedCursors[item.id] ? "More pages available" : item.historyApiBase ? "No next page reported" : "Not indexed";
     return { ...item, count: feedTransactions.filter(tx => tx.chainId === item.id).length, oldest, latest, status };
   });
-  const hasPartialHistory = CHAINS.some(item => !item.historyApiBase || feedErrors[item.id] || feedCursors[item.id]);
+  const hasPartialHistory = Boolean(feedErrors[4441] || feedCursors[4441]);
   const formatObservedDate = date => date ? date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
   return <section className="wallet-intel">
     <div className="wallet-intel-heading">
@@ -436,14 +436,14 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
             : <div className="wallet-activity-bars">{weeklyActivity.map(item => <div className="wallet-activity-bar-col" key={item.key} title={item.label + ": " + item.count + " transactions"}><div className="wallet-activity-bar-track"><i style={{ height: (item.count ? Math.max(5, item.count / maxWeeklyActivity * 100) : 2) + "%" }}/></div><small>{item.label}</small></div>)}</div>}
         </div>
         <div className="wallet-analytics-panel">
-          <div className="wallet-panel-heading"><div><span className="section-kicker">NETWORK COVERAGE</span><h3>History by network</h3></div><span>Loaded records</span></div>
+          <div className="wallet-panel-heading"><div><span className="section-kicker">NETWORK COVERAGE</span><h3>LitVM history</h3></div><span>Loaded records</span></div>
           <div className="wallet-network-breakdown">{chainActivityCounts.filter(item => item.id === 4441).map(item => <div key={item.id} className="wallet-analytics-network-row"><i style={{ background: item.color }}/><span>{item.name}<small>{item.status} · {formatObservedDate(item.oldest)} — {formatObservedDate(item.latest)}</small></span><strong>{item.count.toLocaleString()}</strong></div>)}</div>
           <div className="wallet-network-total"><span>LitVM indexed</span><strong>{analyticsTransactions.length.toLocaleString()}</strong></div>
         </div>
       </div>
       <div className="wallet-analytics-panel wallet-calendar-panel">
         <div className="wallet-panel-heading"><div><span className="section-kicker">HISTORY MAP</span><h3>Daily activity</h3></div><span>Last 12 months · local time</span></div>
-        {feedTransactions.length === 0
+        {analyticsTransactions.length === 0
           ? <div className="wallet-analytics-empty">Календарь появится, когда индексатор вернёт историю LitVM.</div>
           : <div className="wallet-calendar-wrap">
               <div className="wallet-calendar-months">{activityMonthLabels.map(month => <span key={month.key}>{month.label}</span>)}</div>
