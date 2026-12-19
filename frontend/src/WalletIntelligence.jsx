@@ -171,7 +171,11 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   }
   const visibleTokenTransfers = tokenTransfers.filter(item => {
     const raw = item.total?.value ?? item.total?.amount ?? item.amount ?? "0";
-    try { return BigInt(raw) > 0n; } catch { return true; }
+    const value = String(raw).trim();
+    try {
+      if (value.includes(".")) return Number.isFinite(Number(value)) && Number(value) > 0;
+      return BigInt(value) > 0n;
+    } catch { return true; }
   });
   return <section className="wallet-intel">
     <div className="wallet-intel-heading">
@@ -252,10 +256,24 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
           const txHash = item.transaction_hash || item.tx_hash;
           const tokenAddress = item.token?.address?.hash || item.token?.address || "";
           const direction = item.incoming ? "IN" : item.outgoing ? "OUT" : "RELATED";
+          const fromAddress = item.from?.hash || "";
+          const toAddress = item.to?.hash || "";
           return <div className="wallet-tx-row" key={item.chainId + ":" + txHash + ":" + (item.log_index ?? item.index ?? "") + ":" + tokenAddress}>
             <span className={direction === "IN" ? "wallet-tx-direction in" : "wallet-tx-direction out"}>{direction}</span>
-            <div className="wallet-tx-main"><strong>{symbol}</strong><span>{item.chainName} · {item.timestamp ? new Date(item.timestamp).toLocaleString() : "Time unavailable"} · {short(tokenAddress)}</span></div>
-            <div className="wallet-tx-value"><strong>{Number(tokenAmount).toLocaleString(undefined,{maximumFractionDigits:8})} {symbol}</strong><a href={item.explorer + "/tx/" + txHash} target="_blank" rel="noreferrer">View <ExternalLink size={11}/></a></div>
+            <div className="wallet-tx-main">
+              <strong>{symbol}</strong>
+              <span>{item.chainName} · {item.timestamp ? new Date(item.timestamp).toLocaleString() : "Time unavailable"}</span>
+              <span className="wallet-tx-details">
+                From: {fromAddress ? <a href={item.explorer + "/address/" + fromAddress} target="_blank" rel="noreferrer">{short(fromAddress)}</a> : "Unknown"}
+                {" · "}
+                To: {toAddress ? <a href={item.explorer + "/address/" + toAddress} target="_blank" rel="noreferrer">{short(toAddress)}</a> : "Unknown"}
+              </span>
+              <span className="wallet-tx-details wallet-token-contract">
+                Token contract: {tokenAddress ? <a href={item.explorer + "/address/" + tokenAddress} target="_blank" rel="noreferrer">{short(tokenAddress)} <ExternalLink size={10}/></a> : "Unavailable"}
+                {item.log_index != null && <> · Log #{item.log_index}</>}
+              </span>
+            </div>
+            <div className="wallet-tx-value"><strong>{Number(tokenAmount).toLocaleString(undefined,{maximumFractionDigits:8})} {symbol}</strong><a href={item.explorer + "/tx/" + txHash} target="_blank" rel="noreferrer">View transaction <ExternalLink size={11}/></a></div>
           </div>;
         })}
       </div>
