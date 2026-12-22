@@ -88,7 +88,10 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         loadMultichainHistory(address.trim()),
         loadTokenBalances(selected, address.trim())
       ]);
-      await loadFullLitVMHistory();
+      await Promise.all([
+        loadFullLitVMHistory(),
+        loadFullTokenTransferHistory()
+      ]);
     } catch (e) {
       setError(e?.shortMessage || e?.message || "Не удалось получить данные RPC. Попробуйте позже.");
     } finally {
@@ -182,9 +185,52 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     if (Object.keys(tokenCursors).length && !tokenLoading) loadMultichainTokenTransfers(address.trim(), tokenCursors, true);
   }
 
+  async function loadFullTokenTransferHistory() {
+    const selected = CHAINS.find(item => item.id === chainId);
+    const walletAddress = address.trim();
+    if (!selected?.historyApiBase || !walletAddress) return;
+    setTokenLoading(true);
+    setTokenErrors({});
+    const allItems = new Map();
+    const seenCursors = new Set();
+    let cursor = null;
+    let pages = 0;
+    try {
+      do {
+        const page = await fetchChainTokenTransfers(selected, walletAddress, cursor);
+        if (page.error) {
+          setTokenErrors({ [selected.id]: page.error });
+          break;
+        }
+        page.items.forEach(item => {
+          const key = item.chainId + ":" + (item.transaction_hash || item.tx_hash || item.hash || "") + ":" + (item.log_index ?? item.index ?? "") + ":" + (item.token?.address?.hash || item.token?.address || "");
+          allItems.set(key, item);
+        });
+        cursor = page.cursor;
+        pages += 1;
+        if (cursor) {
+          const cursorKey = JSON.stringify(cursor);
+          if (seenCursors.has(cursorKey)) {
+            setTokenErrors({ [selected.id]: "Explorer повторил cursor. Загрузка остановлена, чтобы избежать зацикливания." });
+            break;
+          }
+          seenCursors.add(cursorKey);
+        }
+        if (!page.items.length && cursor) {
+          setTokenErrors({ [selected.id]: "Explorer вернул пустую страницу с продолжением. Загрузка остановлена." });
+          break;
+        }
+      } while (cursor && pages < 500);
+      if (pages >= 500 && cursor) setTokenErrors({ [selected.id]: "Достигнут защитный предел в 500 страниц. История загружена не полностью." });
+      setTokenTransfers([...allItems.values()].sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime()));
+      setTokenCursors(cursor ? { [selected.id]: cursor } : {});
+    } finally {
+      setTokenLoading(false);
+    }
+  }
+
   async function loadMultichainHistory(walletAddress, cursors = null, append = false) {
     setFeedLoading(true);
-    const tokenPromise = loadMultichainTokenTransfers(walletAddress);
     const results = await Promise.all(CHAINS.filter(selected => selected.id === chainId).map(selected => append && !cursors?.[selected.id] ? Promise.resolve({ chainId: selected.id, items: [], cursor: undefined, error: "", skipped: true }) : fetchChainTransactions(selected, walletAddress, cursors?.[selected.id] || null)));
     const additions = results.flatMap(result => result.items);
     setFeedTransactions(current => {
@@ -200,7 +246,6 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     });
     setFeedErrors(current => ({ ...(append ? current : {}), ...Object.fromEntries(results.filter(result => result.error).map(result => [result.chainId, result.error])) }));
     setFeedLoading(false);
-    await tokenPromise;
   }
 
   function loadMoreMultichain() {
@@ -309,8 +354,9 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     const contracts = new Map();
     analyticsTransactions.forEach(tx => {
       const creator = tx.from?.hash?.toLowerCase();
-      const contractAddress = tx.created_contract?.hash || tx.created_contract_address;
-      if (creator !== walletLower || !contractAddress) return;
+      const contractAddress = tx.created_contract?.hash;
+      // Only count explicit top-level contract creations.
+      if (creator !== walletLower || tx.to?.hash || !contractAddress) return;
       const key = contractAddress.toLowerCase();
       if (!contracts.has(key)) contracts.set(key, {
         address: contractAddress,
@@ -337,7 +383,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     ...tokenBalances.map(item => item.token?.address?.hash || item.token?.address || item.token?.address_hash || ""),
     ...tokenTransfers.map(item => item.token?.address?.hash || item.token?.address || item.token?.address_hash || "")
   ].map(value => String(value).toLowerCase()).filter(Boolean));
-  const protocolNamePattern = /\\b(uniswap|sushiswap|pancakeswap|curve finance|balancer|1inch|odos|kyber|aave|compound|makerdao|spark protocol|lido|rocket pool|rocketpool|eigenlayer|etherfi|pendle|yearn|beefy|morpho|venus|gmx|gains network|velodrome|aerodrome|trader joe|orca|jupiter)\\b/i;
+  const protocolNamePattern = /\b(uniswap|sushiswap|pancakeswap|curve finance|balancer|1inch|odos|kyber|aave|compound|makerdao|spark protocol|lido|rocket pool|rocketpool|eigenlayer|etherfi|pendle|yearn|beefy|morpho|venus|gmx|gains network|velodrome|aerodrome|trader joe|orca|jupiter)\b/i;
   const defiInteractions = analyticsTransactions.flatMap(tx => {
     const target = tx.to || {};
     const targetAddress = String(target.hash || "").toLowerCase();
@@ -349,8 +395,8 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     const identity = [protocolName, tagText].filter(Boolean).join(" ");
     const isKnownProtocol = protocolNamePattern.test(identity);
     if (!isKnownProtocol) return [];
-    const dexAction = /\\b(swap|exactinput|exactoutput|addliquidity|removeliquidity)\\b/i.test(String(method)) || /\\b(uniswap|sushiswap|pancakeswap|curve finance|balancer|1inch|odos|kyber|velodrome|aerodrome|trader joe)\\b/i.test(identity);
-    const positionAction = /\\b(stake|unstake|deposit|withdraw|borrow|repay|supply|redeem)\\b/i.test(String(method));
+    const dexAction = /\b(swap|exactinput|exactoutput|addliquidity|removeliquidity)\b/i.test(String(method)) || /\b(uniswap|sushiswap|pancakeswap|curve finance|balancer|1inch|odos|kyber|velodrome|aerodrome|trader joe)\b/i.test(identity);
+    const positionAction = /\b(stake|unstake|deposit|withdraw|borrow|repay|supply|redeem)\b/i.test(String(method));
     return [{
       hash: tx.hash,
       timestamp: tx.timestamp || null,
