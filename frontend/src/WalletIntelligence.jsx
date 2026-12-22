@@ -333,6 +333,64 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   })();
   const contractsHistoryComplete = Boolean(result && !feedCursors[chainId] && !feedErrors[chainId]);
 
+  const defiInteractions = analyticsTransactions.filter(tx => {
+    const target = tx.to;
+    const method = String(tx.method || "").toLowerCase();
+    return Boolean(tx.outgoing && target?.hash && (
+      target.is_contract === true ||
+      target.name ||
+      target.metadata?.name ||
+      target.public_tags?.length ||
+      (method && method !== "transfer")
+    ));
+  }).map(tx => {
+    const target = tx.to || {};
+    const tag = target.public_tags?.[0];
+    const protocolName = target.name || target.metadata?.name || tag?.display_name || tag?.label || target.ens_domain_name || "";
+    const method = tx.method || "Contract interaction";
+    const dexPattern = /swap|exchange|trade|uniswap|sushiswap|pancake|curve|1inch|odos|balancer|kyber/i;
+    const defiPattern = /deposit|withdraw|stake|unstake|borrow|repay|supply|redeem|liquidity|vault|lending|yield|claim/i;
+    const category = dexPattern.test(method) || dexPattern.test(protocolName) ? "DEX"
+      : defiPattern.test(method) || defiPattern.test(protocolName) ? "DeFi"
+      : "App";
+    return {
+      hash: tx.hash,
+      timestamp: tx.timestamp || null,
+      address: target.hash,
+      protocolName: protocolName || "Unidentified contract",
+      recognized: Boolean(protocolName),
+      method,
+      category,
+      explorer: tx.explorer,
+      chainName: tx.chainName
+    };
+  });
+  const defiProtocols = (() => {
+    const grouped = new Map();
+    defiInteractions.forEach(item => {
+      const key = item.address.toLowerCase();
+      if (!grouped.has(key)) grouped.set(key, {
+        address: item.address,
+        name: item.protocolName,
+        recognized: item.recognized,
+        calls: 0,
+        dexCalls: 0,
+        defiCalls: 0,
+        lastActivity: item.timestamp,
+        explorer: item.explorer
+      });
+      const protocol = grouped.get(key);
+      protocol.calls += 1;
+      if (item.category === "DEX") protocol.dexCalls += 1;
+      if (item.category === "DeFi") protocol.defiCalls += 1;
+      if (!protocol.lastActivity || new Date(item.timestamp || 0) > new Date(protocol.lastActivity)) protocol.lastActivity = item.timestamp;
+    });
+    return [...grouped.values()].sort((a, b) => b.calls - a.calls);
+  })();
+  const recognizedDefiProtocols = defiProtocols.filter(item => item.recognized).length;
+  const dexInteractionCount = defiInteractions.filter(item => item.category === "DEX").length;
+
+
   const datedActivity = analyticsTransactions.map(tx => ({ date: new Date(tx.timestamp || "") })).filter(item => Number.isFinite(item.date.getTime()));
   const activityByDay = datedActivity.reduce((counts, item) => {
     const key = activityDateKey(item.date);
@@ -439,6 +497,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <button type="button" role="tab" aria-selected={historyTab === "token-analytics"} className={historyTab === "token-analytics" ? "active" : ""} onClick={() => setHistoryTab("token-analytics")}>Token Analytics <span>{tokenAnalytics.length}</span></button>
       <button type="button" role="tab" aria-selected={historyTab === "analytics"} className={historyTab === "analytics" ? "active" : ""} onClick={() => setHistoryTab("analytics")}>Analytics</button>
       <button type="button" role="tab" aria-selected={historyTab === "contracts"} className={historyTab === "contracts" ? "active" : ""} onClick={() => setHistoryTab("contracts")}>Contracts <span>{deployedContracts.length}</span></button>
+      <button type="button" role="tab" aria-selected={historyTab === "defi"} className={historyTab === "defi" ? "active" : ""} onClick={() => setHistoryTab("defi")}>DeFi Analytics <span>{defiInteractions.length}</span></button>
     </div>}
     {result && historyTab === "activity" && <section className="wallet-history">
       <div className="wallet-history-heading"><div><span className="section-kicker">SELECTED NETWORK INDEXER</span><h2>{chain?.name} Activity</h2></div><span>{feedTransactions.length} loaded</span></div>
@@ -559,6 +618,49 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       </div>
       <div className="wallet-api-note">This view groups indexed token transfer events by token contract on the selected network. “Summed event amount” adds the amounts of all returned events; it is not current balance or net holdings. Token prices and USD values are not included because a reliable price source is not connected.</div>
       {Object.keys(tokenCursors).length > 0 && <button className="wallet-load-more" type="button" disabled={tokenLoading} onClick={loadMoreTokenTransfers}>{tokenLoading ? "Loading…" : "Load more token transfers"}</button>}
+    </section>}
+
+    {result && historyTab === "defi" && <section className="wallet-defi">
+      <div className="wallet-history-heading">
+        <div><span className="section-kicker">ON-CHAIN APPLICATION ACTIVITY · {chain?.name?.toUpperCase()}</span><h2>DeFi Analytics</h2></div>
+        <span>{defiInteractions.length.toLocaleString()} interactions</span>
+      </div>
+      <div className="wallet-defi-summary">
+        <div><strong>{defiInteractions.length.toLocaleString()}</strong><span>Contract interactions</span></div>
+        <div><strong>{dexInteractionCount.toLocaleString()}</strong><span>DEX-like calls</span></div>
+        <div><strong>{recognizedDefiProtocols.toLocaleString()}</strong><span>Named protocols / apps</span></div>
+        <div><strong>{defiProtocols.length.toLocaleString()}</strong><span>Unique contracts</span></div>
+      </div>
+      {!contractsHistoryComplete && <div className="wallet-api-note">Показана только загруженная часть истории {chain?.name}. Нажмите “Load ALL history” во вкладке Multichain Activity, чтобы расширить период анализа. Неизвестные контракты не считаются подтверждёнными DeFi-протоколами.</div>}
+      {feedErrors[chainId] && <div className="wallet-api-note">История индексатора неполная: {feedErrors[chainId]}</div>}
+      <div className="wallet-defi-section-title"><h3>Protocols and applications</h3><span>{defiProtocols.length} contracts</span></div>
+      {defiProtocols.length === 0 && <div className="wallet-api-note">В загруженной истории не найдено исходящих вызовов контрактов. Это не доказывает отсутствие DeFi-активности: индексатор может не возвращать внутренние вызовы или неполные данные.</div>}
+      <div className="wallet-defi-protocol-list">
+        {defiProtocols.map(protocol => <article className="wallet-defi-protocol-card" key={protocol.address}>
+          <div className="wallet-defi-protocol-head">
+            <div><strong>{protocol.name}</strong><a href={protocol.explorer + "/address/" + protocol.address} target="_blank" rel="noreferrer">{short(protocol.address)} <ExternalLink size={10}/></a></div>
+            <b>{protocol.calls} calls</b>
+          </div>
+          <div className="wallet-defi-protocol-meta">
+            <span>{protocol.dexCalls} DEX-like · {protocol.defiCalls} DeFi-like</span>
+            <span>Last: {protocol.lastActivity ? new Date(protocol.lastActivity).toLocaleDateString() : "Unavailable"}</span>
+          </div>
+          {!protocol.recognized && <small className="wallet-defi-unknown-note">Contract name not provided by explorer</small>}
+        </article>)}
+      </div>
+      <div className="wallet-defi-section-title"><h3>Interaction history</h3><span>{defiInteractions.length} loaded</span></div>
+      <div className="wallet-defi-history">
+        {defiInteractions.map(item => <article className="wallet-defi-history-row" key={item.hash}>
+          <span className={"wallet-defi-type " + item.category.toLowerCase()}>{item.category}</span>
+          <div className="wallet-defi-history-main">
+            <strong>{item.protocolName}</strong>
+            <span>{item.method} · {item.timestamp ? new Date(item.timestamp).toLocaleString() : "Time unavailable"}</span>
+            <a href={item.explorer + "/address/" + item.address} target="_blank" rel="noreferrer">{short(item.address)} <ExternalLink size={10}/></a>
+          </div>
+          <a className="wallet-defi-tx-link" href={item.explorer + "/tx/" + item.hash} target="_blank" rel="noreferrer">Transaction <ExternalLink size={10}/></a>
+        </article>)}
+      </div>
+      <div className="wallet-api-note">Классификация основана на данных Blockscout: имени/метках контракта и имени метода транзакции. “DEX-like” и “DeFi-like” — эвристические категории, а не подтверждение успешного обмена или финансового результата. Здесь учитываются исходящие top-level вызовы кошелька; внутренние вызовы и действия через relayer могут отсутствовать.</div>
     </section>}
     {result && historyTab === "contracts" && <section className="wallet-contracts">
       <div className="wallet-history-heading">
