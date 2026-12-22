@@ -38,6 +38,9 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   const [tokenCursors, setTokenCursors] = useState({});
   const [tokenErrors, setTokenErrors] = useState({});
   const [tokenLoading, setTokenLoading] = useState(false);
+  const [tokenBalances, setTokenBalances] = useState([]);
+  const [tokenBalancesLoading, setTokenBalancesLoading] = useState(false);
+  const [tokenBalancesError, setTokenBalancesError] = useState("");
   const [historyTab, setHistoryTab] = useState("activity");
   const chain = CHAINS.find(item => item.id === chainId);
 
@@ -57,6 +60,8 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     setTokenTransfers([]);
     setTokenCursors({});
     setTokenErrors({});
+    setTokenBalances([]);
+    setTokenBalancesError("");
     if (!isAddress(address.trim())) {
       setError("Введите корректный EVM-адрес, начинающийся с 0x.");
       return;
@@ -79,7 +84,10 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         chain: selected
       });
       setCheckedAt(new Date());
-      await loadMultichainHistory(address.trim());
+      await Promise.all([
+        loadMultichainHistory(address.trim()),
+        loadTokenBalances(selected, address.trim())
+      ]);
       await loadFullLitVMHistory();
     } catch (e) {
       setError(e?.shortMessage || e?.message || "Не удалось получить данные RPC. Попробуйте позже.");
@@ -121,6 +129,31 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       })), cursor: payload.next_page_params || null, error: "" };
     } catch (e) {
       return { chainId: selected.id, items: [], cursor: null, error: e?.message || "Не удалось получить token transfers. Возможны ограничения API или CORS." };
+    }
+  }
+
+  async function loadTokenBalances(selected, walletAddress) {
+    setTokenBalancesLoading(true);
+    setTokenBalancesError("");
+    if (!selected.historyApiBase) {
+      setTokenBalances([]);
+      setTokenBalancesError(selected.historyNote || "Token balance API is not configured for this network.");
+      setTokenBalancesLoading(false);
+      return;
+    }
+    try {
+      const response = await fetch(selected.historyApiBase + "/addresses/" + walletAddress + "/token-balances", { headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error("Token balance API returned HTTP " + response.status);
+      const payload = await response.json();
+      if (!Array.isArray(payload)) throw new Error("Unexpected token balance API response.");
+      setTokenBalances(payload.filter(item => {
+        try { return BigInt(item.value || "0") !== 0n; } catch { return false; }
+      }).map(item => ({ ...item, chainId: selected.id, chainName: selected.name, explorer: selected.explorer })));
+    } catch (e) {
+      setTokenBalances([]);
+      setTokenBalancesError(e?.message || "Unable to load token balances.");
+    } finally {
+      setTokenBalancesLoading(false);
     }
   }
 
@@ -475,6 +508,31 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
 
     {result && historyTab === "token-analytics" && <section className="wallet-history wallet-token-analytics">
       <div className="wallet-history-heading"><div><span className="section-kicker">TOKEN PORTFOLIO ACTIVITY · {chain?.name?.toUpperCase()}</span><h2>Token Analytics</h2></div><span>{tokenAnalytics.length} tokens</span></div>
+      <div className="wallet-token-balance-section">
+        <div className="wallet-panel-heading"><div><span className="section-kicker">LIVE ERC-20 HOLDINGS</span><h3>Current token balances</h3></div><span>{tokenBalances.length} assets</span></div>
+        {tokenBalancesLoading && <div className="wallet-api-note">Loading current token balances from {chain?.name}…</div>}
+        {tokenBalancesError && <div className="wallet-api-note">Current balances unavailable: {tokenBalancesError}</div>}
+        {!tokenBalancesLoading && !tokenBalancesError && tokenBalances.length === 0 && <div className="wallet-api-note">No non-zero ERC-20 balances were returned for this address on {chain?.name}.</div>}
+        {tokenBalances.length > 0 && <div className="wallet-token-balance-list">
+          {tokenBalances.map((item, index) => {
+            const token = item.token || {};
+            const decimalsValue = Number(token.decimals ?? 18);
+            const decimals = Number.isFinite(decimalsValue) && decimalsValue >= 0 ? decimalsValue : 18;
+            let balance = "Unavailable";
+            try { balance = Number(formatUnits(BigInt(item.value || "0"), decimals)).toLocaleString(undefined, { maximumFractionDigits: 8 }); } catch {}
+            const price = Number(token.exchange_rate);
+            const numericBalance = Number(balance.replace(/,/g, ""));
+            const usdValue = Number.isFinite(price) && price > 0 && Number.isFinite(numericBalance) ? numericBalance * price : null;
+            const tokenAddress = token.address?.hash || token.address || token.address_hash || "";
+            return <article className="wallet-token-balance-card" key={tokenAddress || index}>
+              <div><strong>{token.symbol || token.name || "Unknown token"}</strong><span>{token.name || "ERC-20 token"}</span></div>
+              <b>{balance} {token.symbol || ""}</b>
+              <small>{usdValue == null ? "Price unavailable" : "$" + usdValue.toLocaleString(undefined, { maximumFractionDigits: 2 })}</small>
+              {tokenAddress && <a href={item.explorer + "/address/" + tokenAddress} target="_blank" rel="noreferrer">Token contract <ExternalLink size={10}/></a>}
+            </article>;
+          })}
+        </div>}
+      </div>
       <div className="wallet-token-summary">
         <div><strong>{tokenAnalytics.length.toLocaleString()}</strong><span>Unique token contracts</span></div>
         <div><strong>{visibleTokenTransfers.length.toLocaleString()}</strong><span>Indexed transfer events</span></div>
