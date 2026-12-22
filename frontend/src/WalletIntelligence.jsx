@@ -460,7 +460,11 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       id("Swap(address,uint256,uint256,uint256,uint256,address)").toLowerCase()
     ]);
     const candidatePairs = new Set();
-    const outgoing = analyticsTransactions.filter(tx => tx.outgoing && tx.hash);
+    const v3NftCandidates = new Map();
+    const walletTopic = "0x" + wallet.slice(2).toLowerCase().padStart(64, "0");
+    const transferTopic = id("Transfer(address,address,uint256)").toLowerCase();
+    // Scan inbound and outbound activity: NFTs can be transferred into the wallet.
+    const outgoing = analyticsTransactions.filter(tx => tx.hash);
     let cursor = 0;
     let done = 0;
     const worker = async () => {
@@ -469,7 +473,12 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         try {
           const receipt = await provider.getTransactionReceipt(tx.hash);
           (receipt?.logs || []).forEach(log => {
-            if (log.topics?.[0] && eventTopics.has(log.topics[0].toLowerCase())) candidatePairs.add(log.address.toLowerCase());
+            const topic0 = log.topics?.[0]?.toLowerCase();
+            if (topic0 && eventTopics.has(topic0)) candidatePairs.add(log.address.toLowerCase());
+            if (topic0 === transferTopic && log.topics?.length >= 4 && log.topics[2]?.toLowerCase() === walletTopic) {
+              const tokenId = BigInt(log.topics[3]).toString();
+              v3NftCandidates.set(log.address.toLowerCase() + ":" + tokenId, { manager: log.address.toLowerCase(), tokenId });
+            }
           });
         } catch {}
         done += 1;
@@ -557,9 +566,49 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         }
         setDefiScanProgress({ done: outgoing.length + pairIndex, total: outgoing.length + candidatePairs.size });
       }
+      // Verify V3-compatible position NFTs against current on-chain ownership and position state.
+      const nftPositions = [];
+      const nftFailures = [];
+      for (const candidate of v3NftCandidates.values()) {
+        try {
+          const tokenIdArg = BigInt(candidate.tokenId).toString(16).padStart(64, "0");
+          const [ownerHex, positionHex] = await Promise.all([
+            call(candidate.manager, id("ownerOf(uint256)").slice(0, 10) + tokenIdArg),
+            call(candidate.manager, id("positions(uint256)").slice(0, 10) + tokenIdArg)
+          ]);
+          if (addressWord(ownerHex).toLowerCase() !== wallet.toLowerCase()) continue;
+          const data = positionHex.replace(/^0x/, "");
+          const readWord = index => BigInt("0x" + data.slice(index * 64, (index + 1) * 64));
+          const token0 = "0x" + data.slice(2 * 64 + 24, 3 * 64);
+          const token1 = "0x" + data.slice(3 * 64 + 24, 4 * 64);
+          const fee = Number(readWord(4));
+          const tickLower = Number(BigInt.asIntN(24, readWord(5)));
+          const tickUpper = Number(BigInt.asIntN(24, readWord(6)));
+          const liquidity = readWord(7);
+          const [dec0Hex, dec1Hex] = await Promise.all([call(token0, "0x313ce567"), call(token1, "0x313ce567")]);
+          const decimals0 = Number(word(dec0Hex));
+          const decimals1 = Number(word(dec1Hex));
+          if (decimals0 > 36 || decimals1 > 36) throw new Error("Invalid token decimals");
+          const meta0 = tokenMeta.get(token0.toLowerCase());
+          const meta1 = tokenMeta.get(token1.toLowerCase());
+          nftPositions.push({
+            address: candidate.manager, tokenId: candidate.tokenId,
+            protocol: "Concentrated-liquidity NFT (V3-compatible)", type: "NFT LP position",
+            token0: meta0?.symbol || short(token0), token1: meta1?.symbol || short(token1),
+            fee, tickLower, tickUpper, liquidity: liquidity.toString(),
+            amount0: null, amount1: null, usdValue: null, status: "detected",
+            detail: "NFT ownership and position parameters verified on-chain. Underlying token quantities require the matching pool/factory reader and are not estimated.",
+            explorer: chain.explorer
+          });
+        } catch (e) {
+          nftFailures.push({ address: candidate.manager, tokenId: candidate.tokenId, protocol: "V3 NFT position candidate", type: "Position reader unavailable", status: "unreadable", error: e?.shortMessage || e?.message || "Could not read NFT position", explorer: chain.explorer });
+        }
+      }
       setDefiPositions([
         ...positions,
-        ...failed.map(item => ({ ...item, protocol: "Pool candidate", type: "LP state unavailable", status: "unreadable", explorer: chain.explorer }))
+        ...failed.map(item => ({ ...item, protocol: "Pool candidate", type: "LP state unavailable", status: "unreadable", explorer: chain.explorer })),
+        ...nftPositions,
+        ...nftFailures
       ]);
       setDefiScanStatus("complete");
     } catch (e) {
@@ -813,16 +862,20 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <div className="wallet-defi-section-title"><h3>Current liquidity positions</h3><span>Live RPC state · {chain?.name}</span></div>
       {defiScanStatus === "scanning" && <div className="wallet-api-note">Сканируем receipts транзакций и проверяем балансы LP-позиций: {defiScanProgress.done.toLocaleString()} / {defiScanProgress.total.toLocaleString()}.</div>}
       {defiScanStatus === "error" && <div className="wallet-api-note">Сканирование завершилось ошибкой: {defiScanError}</div>}
-      {defiScanStatus === "complete" && defiPositions.length === 0 && <div className="wallet-api-note">В проверенных receipts не обнаружены V2-style LP-позиции с ненулевым балансом этого кошелька. Это не доказывает отсутствие V3 NFT, staking, vault или иных нестандартных позиций.</div>}
+      {defiScanStatus === "complete" && defiPositions.length === 0 && <div className="wallet-api-note">В проверенных транзакциях не обнаружены подтверждённые V2 LP-балансы или V3 NFT-позиции. Staking, vault, lending и другие протоколы требуют отдельных адаптеров; их отсутствие здесь не подтверждено.</div>}
       {defiPositions.map((position, index) => <article className="wallet-defi-protocol-card" key={position.address + ":" + index}>
         <div className="wallet-defi-protocol-head">
           <div><strong>{position.protocol}</strong><a href={position.explorer + "/address/" + position.address} target="_blank" rel="noreferrer">{short(position.address)} <ExternalLink size={10}/></a></div>
-          <b>{position.status === "verified" ? "Verified" : "State unavailable"}</b>
+          <b>{position.status === "verified" ? "Verified" : position.status === "detected" ? "Position detected · amounts unavailable" : "State unavailable"}</b>
         </div>
         {position.status === "verified" ? <>
           <div className="wallet-defi-protocol-meta"><span>{position.token0}: {position.amount0.toLocaleString(undefined, { maximumFractionDigits: 8 })}</span><span>{position.token1}: {position.amount1.toLocaleString(undefined, { maximumFractionDigits: 8 })}</span></div>
           <div className="wallet-defi-protocol-meta"><span>{position.type}</span><strong>{position.usdValue == null ? "USD price unavailable" : "$" + position.usdValue.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong></div>
-        </> : <div className="wallet-defi-protocol-meta"><span>Found from pool event logs; contract state could not be verified.</span></div>}
+        </> : position.status === "detected" ? <>
+          <div className="wallet-defi-protocol-meta"><span>{position.token0} / {position.token1} · Fee {position.fee} · Ticks {position.tickLower}–{position.tickUpper}</span></div>
+          <div className="wallet-defi-protocol-meta"><span>NFT #{position.tokenId} · Liquidity {position.liquidity}</span><strong>Amounts not estimated</strong></div>
+          <div className="wallet-api-note">{position.detail}</div>
+        </> : <div className="wallet-defi-protocol-meta"><span>{position.error || "Found from pool event logs; contract state could not be verified."}</span></div>}
       </article>)}
       {defiScanStatus === "idle" && <div className="wallet-api-note">Нажмите DeFi Analytics для проверки текущего on-chain состояния.</div>}
       {defiScanStatus === "complete" && defiProtocols.filter(protocol => !defiPositions.some(position => position.address.toLowerCase() === protocol.address.toLowerCase())).length > 0 && <div className="wallet-api-note">Протоколы, с которыми кошелёк взаимодействовал, но для которых текущая позиция не подтверждена: {defiProtocols.filter(protocol => !defiPositions.some(position => position.address.toLowerCase() === protocol.address.toLowerCase())).map(protocol => protocol.name + " (" + short(protocol.address) + ")").join(", ")}. Статус: протокол найден, адаптер чтения позиции не поддерживается. Это не считается активной позицией.</div>}
