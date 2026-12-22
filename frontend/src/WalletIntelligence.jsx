@@ -629,20 +629,74 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
           const tickLower = Number(BigInt.asIntN(24, readWord(5)));
           const tickUpper = Number(BigInt.asIntN(24, readWord(6)));
           const liquidity = readWord(7);
-          const [dec0Hex, dec1Hex] = await Promise.all([call(token0, "0x313ce567"), call(token1, "0x313ce567")]);
+          const [dec0Hex, dec1Hex, factoryHex] = await Promise.all([
+            call(token0, "0x313ce567"), call(token1, "0x313ce567"),
+            call(candidate.manager, id("factory()").slice(0, 10))
+          ]);
           const decimals0 = Number(word(dec0Hex));
           const decimals1 = Number(word(dec1Hex));
           if (decimals0 > 36 || decimals1 > 36) throw new Error("Invalid token decimals");
           const meta0 = tokenMeta.get(token0.toLowerCase());
           const meta1 = tokenMeta.get(token1.toLowerCase());
+          let amount0 = null;
+          let amount1 = null;
+          let usdValue = null;
+          let poolAddress = null;
+          let amountDetail = "NFT ownership and position parameters verified; matching pool state could not be read, so token quantities are not estimated.";
+          try {
+            const factory = addressWord(factoryHex);
+            const poolData = id("getPool(address,address,uint24)").slice(0, 10)
+              + token0.slice(2).toLowerCase().padStart(64, "0")
+              + token1.slice(2).toLowerCase().padStart(64, "0")
+              + fee.toString(16).padStart(64, "0");
+            poolAddress = addressWord(await call(factory, poolData));
+            if (poolAddress === "0x0000000000000000000000000000000000000000") throw new Error("Factory has no pool for this token pair and fee tier");
+            const slot0Hex = await call(poolAddress, "0x3850c7bd");
+            const sqrtPriceX96 = Number(word(slot0Hex, 0));
+            const liquidityNumber = Number(liquidity);
+            const q96 = 2 ** 96;
+            const sqrtLower = Math.sqrt(Math.pow(1.0001, tickLower)) * q96;
+            const sqrtUpper = Math.sqrt(Math.pow(1.0001, tickUpper)) * q96;
+            if (!(sqrtPriceX96 > 0) || !Number.isFinite(liquidityNumber)) throw new Error("Invalid pool price or liquidity");
+            const sqrtCurrent = sqrtPriceX96;
+            let raw0 = 0;
+            let raw1 = 0;
+            if (sqrtCurrent <= sqrtLower) {
+              raw0 = liquidityNumber * (sqrtUpper - sqrtLower) * q96 / (sqrtLower * sqrtUpper);
+            } else if (sqrtCurrent < sqrtUpper) {
+              raw0 = liquidityNumber * (sqrtUpper - sqrtCurrent) * q96 / (sqrtCurrent * sqrtUpper);
+              raw1 = liquidityNumber * (sqrtCurrent - sqrtLower) / q96;
+            } else {
+              raw1 = liquidityNumber * (sqrtUpper - sqrtLower) / q96;
+            }
+            amount0 = raw0 / Math.pow(10, decimals0);
+            amount1 = raw1 / Math.pow(10, decimals1);
+            if (!Number.isFinite(amount0) || !Number.isFinite(amount1)) throw new Error("Token amount is outside numeric range");
+            const readPrice = async (tokenAddress, meta) => {
+              if (Number(meta?.price) > 0) return Number(meta.price);
+              if (!chain.historyApiBase) return null;
+              try {
+                const response = await fetch(chain.historyApiBase + "/tokens/" + tokenAddress, { headers: { Accept: "application/json" } });
+                if (!response.ok) return null;
+                const tokenInfo = await response.json();
+                const price = Number(tokenInfo.exchange_rate);
+                return Number.isFinite(price) && price > 0 ? price : null;
+              } catch { return null; }
+            };
+            const [price0, price1] = await Promise.all([readPrice(token0, meta0), readPrice(token1, meta1)]);
+            usdValue = price0 != null && price1 != null ? amount0 * price0 + amount1 * price1 : null;
+            amountDetail = "Amounts calculated from the live V3 pool sqrtPriceX96, position liquidity and tick range. USD value is shown only when both token prices are supplied by the explorer.";
+          } catch (poolError) {
+            amountDetail = poolError?.shortMessage || poolError?.message || amountDetail;
+          }
           nftPositions.push({
-            address: candidate.manager, tokenId: candidate.tokenId,
+            address: candidate.manager, poolAddress, tokenId: candidate.tokenId,
             protocol: "Concentrated-liquidity NFT (V3-compatible)", type: "NFT LP position",
             token0: meta0?.symbol || short(token0), token1: meta1?.symbol || short(token1),
+            amount0, amount1, usdValue,
             fee, tickLower, tickUpper, liquidity: liquidity.toString(),
-            amount0: null, amount1: null, usdValue: null, status: "detected",
-            detail: "NFT ownership and position parameters verified on-chain. Underlying token quantities require the matching pool/factory reader and are not estimated.",
-            explorer: chain.explorer
+            status: amount0 != null && amount1 != null ? "verified" : "detected",
+            detail: amountDetail, explorer: chain.explorer
           });
         } catch (e) {
           nftFailures.push({ address: candidate.manager, tokenId: candidate.tokenId, protocol: "V3 NFT position candidate", type: "Position reader unavailable", status: "unreadable", error: e?.shortMessage || e?.message || "Could not read NFT position", explorer: chain.explorer });
