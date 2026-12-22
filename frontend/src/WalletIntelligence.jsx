@@ -338,7 +338,6 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     ...tokenTransfers.map(item => item.token?.address?.hash || item.token?.address || item.token?.address_hash || "")
   ].map(value => String(value).toLowerCase()).filter(Boolean));
   const protocolNamePattern = /\\b(uniswap|sushiswap|pancakeswap|curve finance|balancer|1inch|odos|kyber|aave|compound|makerdao|spark protocol|lido|rocket pool|rocketpool|eigenlayer|etherfi|pendle|yearn|beefy|morpho|venus|gmx|gains network|velodrome|aerodrome|trader joe|orca|jupiter)\\b/i;
-  const defiMethodPattern = /\\b(swap|exactinput|exactoutput|addliquidity|removeliquidity|stake|unstake|deposit|withdraw|borrow|repay|supply|redeem|mint|burn)\\b/i;
   const defiInteractions = analyticsTransactions.flatMap(tx => {
     const target = tx.to || {};
     const targetAddress = String(target.hash || "").toLowerCase();
@@ -349,7 +348,6 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     const method = tx.method || tx.decoded_input?.method_call || tx.decoded_input?.method_name || "";
     const identity = [protocolName, tagText].filter(Boolean).join(" ");
     const isKnownProtocol = protocolNamePattern.test(identity);
-    const isProtocolAction = defiMethodPattern.test(String(method));
     if (!isKnownProtocol) return [];
     const dexAction = /\\b(swap|exactinput|exactoutput|addliquidity|removeliquidity)\\b/i.test(String(method)) || /\\b(uniswap|sushiswap|pancakeswap|curve finance|balancer|1inch|odos|kyber|velodrome|aerodrome|trader joe)\\b/i.test(identity);
     const positionAction = /\\b(stake|unstake|deposit|withdraw|borrow|repay|supply|redeem)\\b/i.test(String(method));
