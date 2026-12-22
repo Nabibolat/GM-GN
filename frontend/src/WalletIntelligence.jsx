@@ -237,6 +237,37 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       return BigInt(value) > 0n;
     } catch { return true; }
   });
+  const tokenAnalytics = (() => {
+    const grouped = new Map();
+    visibleTokenTransfers.forEach(item => {
+      const tokenAddress = item.token?.address?.hash || item.token?.address || "";
+      const key = item.chainId + ":" + tokenAddress.toLowerCase();
+      const raw = item.total?.value ?? item.total?.amount ?? item.amount ?? "0";
+      const decimalsValue = Number(item.total?.decimals ?? item.token?.decimals ?? 18);
+      const decimals = Number.isFinite(decimalsValue) && decimalsValue >= 0 ? decimalsValue : 18;
+      let rawAmount = 0n;
+      try { rawAmount = BigInt(raw); } catch { return; }
+      if (!grouped.has(key)) grouped.set(key, {
+        address: tokenAddress,
+        symbol: item.token?.symbol || item.token?.name || "Unknown token",
+        name: item.token?.name || item.token?.symbol || "Unknown token",
+        decimals,
+        transfers: 0,
+        incoming: 0,
+        outgoing: 0,
+        totalRaw: 0n,
+        lastActivity: item.timestamp || null,
+        explorer: item.explorer
+      });
+      const token = grouped.get(key);
+      token.transfers += 1;
+      if (item.incoming) token.incoming += 1;
+      if (item.outgoing) token.outgoing += 1;
+      if (decimals === token.decimals) token.totalRaw += rawAmount;
+      if (!token.lastActivity || new Date(item.timestamp || 0) > new Date(token.lastActivity)) token.lastActivity = item.timestamp || token.lastActivity;
+    });
+    return [...grouped.values()].sort((a, b) => b.transfers - a.transfers);
+  })();
   const activityDateKey = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 
   const analyticsTransactions = feedTransactions.filter(tx => tx.chainId === chainId);
@@ -372,6 +403,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     {result && <div className="wallet-history-tabs" role="tablist" aria-label="Wallet history">
       <button type="button" role="tab" aria-selected={historyTab === "activity"} className={historyTab === "activity" ? "active" : ""} onClick={() => setHistoryTab("activity")}>Multichain Activity <span>{feedTransactions.length}</span></button>
       <button type="button" role="tab" aria-selected={historyTab === "tokens"} className={historyTab === "tokens" ? "active" : ""} onClick={() => setHistoryTab("tokens")}>Token Transfers <span>{visibleTokenTransfers.length}</span></button>
+      <button type="button" role="tab" aria-selected={historyTab === "token-analytics"} className={historyTab === "token-analytics" ? "active" : ""} onClick={() => setHistoryTab("token-analytics")}>Token Analytics <span>{tokenAnalytics.length}</span></button>
       <button type="button" role="tab" aria-selected={historyTab === "analytics"} className={historyTab === "analytics" ? "active" : ""} onClick={() => setHistoryTab("analytics")}>Analytics</button>
       <button type="button" role="tab" aria-selected={historyTab === "contracts"} className={historyTab === "contracts" ? "active" : ""} onClick={() => setHistoryTab("contracts")}>Contracts <span>{deployedContracts.length}</span></button>
     </div>}
@@ -441,6 +473,35 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <div className="wallet-api-note">Token transfers are explorer-indexed ERC-20 events. Zero-value Transfer events are hidden from this list to avoid presenting them as meaningful token movements. Native coin transfers and internal contract movements are tracked separately.</div>
     </section>}
 
+    {result && historyTab === "token-analytics" && <section className="wallet-history wallet-token-analytics">
+      <div className="wallet-history-heading"><div><span className="section-kicker">TOKEN PORTFOLIO ACTIVITY · {chain?.name?.toUpperCase()}</span><h2>Token Analytics</h2></div><span>{tokenAnalytics.length} tokens</span></div>
+      <div className="wallet-token-summary">
+        <div><strong>{tokenAnalytics.length.toLocaleString()}</strong><span>Unique token contracts</span></div>
+        <div><strong>{visibleTokenTransfers.length.toLocaleString()}</strong><span>Indexed transfer events</span></div>
+        <div><strong>{tokenAnalytics.reduce((sum, token) => sum + token.incoming, 0).toLocaleString()}</strong><span>Incoming events</span></div>
+        <div><strong>{tokenAnalytics.reduce((sum, token) => sum + token.outgoing, 0).toLocaleString()}</strong><span>Outgoing events</span></div>
+      </div>
+      {tokenLoading && <div className="wallet-api-note">Updating token activity…</div>}
+      {tokenAnalytics.length === 0 && !tokenLoading && <div className="wallet-api-note">No indexed token transfer events were returned for {chain?.name}. This is not a wallet balance check and does not prove that the wallet holds no tokens.</div>}
+      <div className="wallet-token-analytics-list">
+        {tokenAnalytics.map(token => {
+          let volume = "Unavailable";
+          try { volume = Number(formatUnits(token.totalRaw, token.decimals)).toLocaleString(undefined, { maximumFractionDigits: 8 }); } catch {}
+          return <article className="wallet-token-analytics-card" key={chainId + ":" + token.address.toLowerCase()}>
+            <div className="wallet-token-analytics-head"><div><strong>{token.symbol}</strong><span>{token.name}</span></div><b>{token.transfers.toLocaleString()} events</b></div>
+            <div className="wallet-token-analytics-stats">
+              <div><small>Incoming</small><strong>{token.incoming.toLocaleString()}</strong></div>
+              <div><small>Outgoing</small><strong>{token.outgoing.toLocaleString()}</strong></div>
+              <div><small>Summed event amount</small><strong>{volume} {token.symbol}</strong></div>
+              <div><small>Last activity</small><strong>{token.lastActivity ? new Date(token.lastActivity).toLocaleDateString() : "Unavailable"}</strong></div>
+            </div>
+            {token.address && <a href={token.explorer + "/address/" + token.address} target="_blank" rel="noreferrer">Token contract {short(token.address)} <ExternalLink size={11}/></a>}
+          </article>;
+        })}
+      </div>
+      <div className="wallet-api-note">This view groups indexed token transfer events by token contract on the selected network. “Summed event amount” adds the amounts of all returned events; it is not current balance or net holdings. Token prices and USD values are not included because a reliable price source is not connected.</div>
+      {Object.keys(tokenCursors).length > 0 && <button className="wallet-load-more" type="button" disabled={tokenLoading} onClick={loadMoreTokenTransfers}>{tokenLoading ? "Loading…" : "Load more token transfers"}</button>}
+    </section>}
     {result && historyTab === "contracts" && <section className="wallet-contracts">
       <div className="wallet-history-heading">
         <div><span className="section-kicker">CONTRACT DEPLOYMENTS · {chain?.name?.toUpperCase()}</span><h2>Deployed Contracts</h2></div>
