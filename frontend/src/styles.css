@@ -484,3 +484,21 @@ body:has(.app.night-mode){background:#0b1226}
 .night-mode .wallet-token-analytics-card>a{border-color:#3a496d;color:#a8f0ce}
 @media(max-width:700px){.wallet-token-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.wallet-token-analytics-list{grid-template-columns:1fr}}
 @media(max-width:390px){.wallet-token-summary>div{padding:10px}.wallet-token-summary strong{font-size:19px}}
+
+
+/* Current token balances */
+.wallet-token-balance-section{margin:0 0 18px;padding:15px;border:1px solid #e7e9df;border-radius:12px;background:#fff}
+.wallet-token-balance-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
+.wallet-token-balance-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:12px;border:1px solid #e7e9df;border-radius:9px;background:#fbfcf8;min-width:0}
+.wallet-token-balance-card>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.wallet-token-balance-card>div strong{font:600 13px 'Space Grotesk',sans-serif;color:#354235}
+.wallet-token-balance-card>div span{font-size:10px;color:#879184;overflow-wrap:anywhere}
+.wallet-token-balance-card>b{font:600 12px 'DM Mono',monospace;color:#354235;text-align:right;overflow-wrap:anywhere}
+.wallet-token-balance-card>small{font-size:10px;color:#287a49;text-align:right}
+.wallet-token-balance-card>a{grid-column:1/-1;display:inline-flex;align-items:center;gap:4px;padding-top:7px;border-top:1px solid #e7e9df;color:#287a49;font:9px 'DM Mono',monospace;text-decoration:none}
+.night-mode .wallet-token-balance-section,.night-mode .wallet-token-balance-card{background:#202c4b;border-color:#3a496d}
+.night-mode .wallet-token-balance-card>div strong,.night-mode .wallet-token-balance-card>b{color:#e1e9fa}
+.night-mode .wallet-token-balance-card>div span{color:#a7b3d2}
+.night-mode .wallet-token-balance-card>small,.night-mode .wallet-token-balance-card>a{color:#a8f0ce}
+.night-mode .wallet-token-balance-card>a{border-color:#3a496d}
+@media(max-width:600px){.wallet-token-balance-list{grid-template-columns:1fr}}
