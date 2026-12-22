@@ -350,7 +350,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     const identity = [protocolName, tagText].filter(Boolean).join(" ");
     const isKnownProtocol = protocolNamePattern.test(identity);
     const isProtocolAction = defiMethodPattern.test(String(method));
-    if (!isKnownProtocol && !isProtocolAction) return [];
+    if (!isKnownProtocol) return [];
     const dexAction = /\\b(swap|exactinput|exactoutput|addliquidity|removeliquidity)\\b/i.test(String(method)) || /\\b(uniswap|sushiswap|pancakeswap|curve finance|balancer|1inch|odos|kyber|velodrome|aerodrome|trader joe)\\b/i.test(identity);
     const positionAction = /\\b(stake|unstake|deposit|withdraw|borrow|repay|supply|redeem)\\b/i.test(String(method));
     return [{
