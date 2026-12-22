@@ -479,7 +479,6 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     try {
       setDefiScanProgress({ done: 0, total: outgoing.length });
       await Promise.all(Array.from({ length: Math.min(6, outgoing.length) }, worker));
-      const coder = (await import("ethers")).AbiCoder.defaultAbiCoder();
       const call = (to, data) => provider.call({ to, data });
       const word = (hex, index = 0) => BigInt("0x" + hex.replace(/^0x/, "").slice(index * 64, (index + 1) * 64));
       const addressWord = (hex) => "0x" + hex.replace(/^0x/, "").slice(-40);
@@ -812,6 +811,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         </> : <div className="wallet-defi-protocol-meta"><span>Found from pool event logs; contract state could not be verified.</span></div>}
       </article>)}
       {defiScanStatus === "idle" && <div className="wallet-api-note">Нажмите DeFi Analytics для проверки текущего on-chain состояния.</div>}
+      {defiScanStatus === "complete" && defiProtocols.filter(protocol => !defiPositions.some(position => position.address.toLowerCase() === protocol.address.toLowerCase())).length > 0 && <div className="wallet-api-note">Протоколы, с которыми кошелёк взаимодействовал, но для которых текущая позиция не подтверждена: {defiProtocols.filter(protocol => !defiPositions.some(position => position.address.toLowerCase() === protocol.address.toLowerCase())).map(protocol => protocol.name + " (" + short(protocol.address) + ")").join(", ")}. Статус: протокол найден, адаптер чтения позиции не поддерживается. Это не считается активной позицией.</div>}
       <div className="wallet-defi-section-title"><h3>Detected DeFi interactions</h3><span>{possiblePositionActions.length} position-like calls</span></div>
       {possiblePositionActions.length > 0 && <div className="wallet-defi-history">
         {possiblePositionActions.map(item => <article className="wallet-defi-history-row" key={item.hash}>
