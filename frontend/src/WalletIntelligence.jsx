@@ -16,7 +16,7 @@ function amount(value) {
 
 export default function WalletIntelligence({ connectedAccount = "" }) {
   const [address, setAddress] = useState(connectedAccount);
-  const [chainId, setChainId] = useState(8453);
+  const [chainId, setChainId] = useState(4441);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -1063,6 +1063,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     </section>}
 
     {result && historyTab === "defi" && <section className="wallet-defi">
+      {chainId === 8453 && <div className="wallet-api-note">DeFi position scanning is not configured for Base in this build. Base transaction/NFT indexing is unavailable here, so an empty result would be misleading. Switch to LitVM LiteForge or GIWA Sepolia for the currently supported explorer-backed scan.</div>}
       <div className="wallet-history-heading">
         <div><span className="section-kicker">VERIFIED PROTOCOL SIGNALS · {chain?.name?.toUpperCase()}</span><h2>DeFi Analytics</h2></div>
         <span>{defiInteractions.length.toLocaleString()} candidate interactions</span>
