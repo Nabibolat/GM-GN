@@ -522,8 +522,22 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
           const amount1 = Number(formatUnits(reserve1 * lpBalance / totalSupply, decimals1));
           const meta0 = tokenMeta.get(token0);
           const meta1 = tokenMeta.get(token1);
-          const price0 = meta0?.price > 0 ? meta0.price : null;
-          const price1 = meta1?.price > 0 ? meta1.price : null;
+          const readExplorerTokenPrice = async tokenAddress => {
+            if (!chain.historyApiBase) return null;
+            try {
+              const response = await fetch(chain.historyApiBase + "/tokens/" + tokenAddress, { headers: { Accept: "application/json" } });
+              if (!response.ok) return null;
+              const tokenInfo = await response.json();
+              const price = Number(tokenInfo.exchange_rate);
+              return Number.isFinite(price) && price > 0 ? price : null;
+            } catch { return null; }
+          };
+          const [explorerPrice0, explorerPrice1] = await Promise.all([
+            meta0?.price > 0 ? Promise.resolve(meta0.price) : readExplorerTokenPrice(token0),
+            meta1?.price > 0 ? Promise.resolve(meta1.price) : readExplorerTokenPrice(token1)
+          ]);
+          const price0 = explorerPrice0;
+          const price1 = explorerPrice1;
           const usdValue = price0 != null && price1 != null ? amount0 * price0 + amount1 * price1 : null;
           positions.push({
             address: pairAddress,
