@@ -459,3 +459,28 @@ body:has(.app.night-mode){background:#0b1226}
 .night-mode .wallet-contract-summary span,.night-mode .wallet-contract-meta{color:#a7b3d2}
 .night-mode .wallet-contract-card .wallet-contract-deploy-link{border-color:#3a496d}
 @media(max-width:600px){.wallet-contracts{padding:14px}.wallet-contract-list{grid-template-columns:1fr}.wallet-contract-summary{gap:7px}.wallet-contract-summary>div{padding:11px}.wallet-contract-summary strong{font-size:20px}}
+
+
+/* Token analytics dashboard */
+.wallet-token-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:15px 0}
+.wallet-token-summary>div{display:flex;flex-direction:column;gap:6px;padding:14px;border:1px solid #e7e9df;border-radius:10px;background:#f8faf5}
+.wallet-token-summary strong{font:600 22px 'Space Grotesk',sans-serif;color:#354235}
+.wallet-token-summary span{font-size:10px;line-height:1.4;color:#879184}
+.wallet-token-analytics-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.wallet-token-analytics-card{min-width:0;padding:14px;border:1px solid #e7e9df;border-radius:11px;background:#fbfcf8}
+.wallet-token-analytics-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.wallet-token-analytics-head>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.wallet-token-analytics-head strong{font:600 15px 'Space Grotesk',sans-serif;color:#354235}
+.wallet-token-analytics-head span{font-size:10px;color:#879184;overflow-wrap:anywhere}
+.wallet-token-analytics-head b{flex-shrink:0;padding:5px 8px;border-radius:7px;background:#e5f3e8;color:#287a49;font:10px 'DM Mono',monospace}
+.wallet-token-analytics-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.wallet-token-analytics-stats>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.wallet-token-analytics-stats small{font-size:9px;color:#879184}
+.wallet-token-analytics-stats strong{font-size:11px;color:#354235;overflow-wrap:anywhere}
+.wallet-token-analytics-card>a{display:inline-flex;align-items:center;gap:5px;padding-top:10px;border-top:1px solid #e7e9df;color:#287a49;font:10px 'DM Mono',monospace;text-decoration:none}
+.night-mode .wallet-token-summary>div,.night-mode .wallet-token-analytics-card{background:#202c4b;border-color:#3a496d}
+.night-mode .wallet-token-summary strong,.night-mode .wallet-token-analytics-head strong,.night-mode .wallet-token-analytics-stats strong{color:#e1e9fa}
+.night-mode .wallet-token-summary span,.night-mode .wallet-token-analytics-head span,.night-mode .wallet-token-analytics-stats small{color:#a7b3d2}
+.night-mode .wallet-token-analytics-card>a{border-color:#3a496d;color:#a8f0ce}
+@media(max-width:700px){.wallet-token-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.wallet-token-analytics-list{grid-template-columns:1fr}}
+@media(max-width:390px){.wallet-token-summary>div{padding:10px}.wallet-token-summary strong{font-size:19px}}
