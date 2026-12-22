@@ -463,6 +463,11 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     ]);
     const candidatePairs = new Set();
     const v3NftCandidates = new Map();
+    const stakingMethodPattern = /\b(stake|unstake|deposit|withdraw|farm|harvest|supply|redeem|lock|unlock|delegate|undelegate)\b/i;
+    const stakingCandidates = new Set(analyticsTransactions
+      .filter(tx => tx.outgoing && tx.to?.hash && !tokenContractSet.has(String(tx.to.hash).toLowerCase())
+        && stakingMethodPattern.test(String(tx.method || tx.decoded_input?.method_call || tx.decoded_input?.method_name || "")))
+      .map(tx => String(tx.to.hash).toLowerCase()));
     const walletTopic = "0x" + wallet.slice(2).toLowerCase().padStart(64, "0");
     const transferTopic = id("Transfer(address,address,uint256)").toLowerCase();
     // Scan inbound and outbound activity: NFTs can be transferred into the wallet.
@@ -723,11 +728,98 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
           nftFailures.push({ address: candidate.manager, tokenId: candidate.tokenId, protocol: "V3 NFT position candidate", type: "Position reader unavailable", status: "unreadable", error: e?.shortMessage || e?.message || "Could not read NFT position", explorer: chain.explorer });
         }
       }
+      // Read common MasterChef-style staking pools and single staking-reward contracts.
+      // These adapters only report balances exposed by explicit on-chain staking views.
+      const stakingPositions = [];
+      const stakingFailures = [];
+      const readTokenMeta = async tokenAddress => {
+        const cached = tokenMeta.get(tokenAddress.toLowerCase());
+        if (cached) return cached;
+        try {
+          const [decimalsHex, symbolHex] = await Promise.all([
+            call(tokenAddress, "0x313ce567"),
+            call(tokenAddress, "0x95d89b41")
+          ]);
+          const decimals = Number(word(decimalsHex));
+          const symbolData = symbolHex.replace(/^0x/, "");
+          const symbol = symbolData.length >= 128
+            ? (() => { const offset = Number(BigInt("0x" + symbolData.slice(0, 64))) * 2; const length = Number(BigInt("0x" + symbolData.slice(offset, offset + 64))); return new TextDecoder().decode(Uint8Array.from(symbolData.slice(offset + 64, offset + 64 + length * 2).match(/.{2}/g) || [], byte => parseInt(byte, 16))); })()
+            : (() => { try { return new TextDecoder().decode(Uint8Array.from(symbolData.slice(0, 64).match(/.{2}/g) || [], byte => parseInt(byte, 16))).replace(/\0/g, "").trim(); } catch { return ""; } })();
+          if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) return null;
+          return { symbol: symbol || short(tokenAddress), decimals, price: null };
+        } catch { return null; }
+      };
+      for (const stakingAddress of stakingCandidates) {
+        let foundMasterChefPosition = false;
+        try {
+          const poolLength = Number(word(await call(stakingAddress, id("poolLength()").slice(0, 10))));
+          if (Number.isInteger(poolLength) && poolLength > 0 && poolLength <= 200) {
+            for (let pid = 0; pid < poolLength; pid += 1) {
+              try {
+                const pidArg = BigInt(pid).toString(16).padStart(64, "0");
+                const walletArg = wallet.slice(2).toLowerCase().padStart(64, "0");
+                const [userInfoHex, poolInfoHex] = await Promise.all([
+                  call(stakingAddress, id("userInfo(uint256,address)").slice(0, 10) + pidArg + walletArg),
+                  call(stakingAddress, id("poolInfo(uint256)").slice(0, 10) + pidArg)
+                ]);
+                const stakedRaw = word(userInfoHex, 0);
+                if (stakedRaw === 0n) continue;
+                const lpToken = addressWord(poolInfoHex).toLowerCase();
+                if (lpToken === "0x0000000000000000000000000000000000000000") continue;
+                const meta = await readTokenMeta(lpToken);
+                if (!meta) continue;
+                const amount = Number(formatUnits(stakedRaw, meta.decimals));
+                let price = Number(meta.price) > 0 ? Number(meta.price) : null;
+                if (price == null && chain.historyApiBase) {
+                  try {
+                    const response = await fetch(chain.historyApiBase + "/tokens/" + lpToken, { headers: { Accept: "application/json" } });
+                    if (response.ok) {
+                      const info = await response.json();
+                      const candidatePrice = Number(info.exchange_rate);
+                      if (Number.isFinite(candidatePrice) && candidatePrice > 0) price = candidatePrice;
+                    }
+                  } catch {}
+                }
+                stakingPositions.push({
+                  address: stakingAddress, protocol: "MasterChef-compatible staking", type: "Staked LP balance · pool #" + pid,
+                  token0: meta.symbol, token1: "—", amount0: amount, amount1: 0,
+                  usdValue: price == null ? null : amount * price, status: "verified", explorer: chain.explorer
+                });
+                foundMasterChefPosition = true;
+              } catch {}
+            }
+          }
+        } catch {}
+        if (foundMasterChefPosition) continue;
+        // Synthetix-style staking rewards: stakingToken() + balanceOf(wallet).
+        try {
+          const stakingToken = addressWord(await call(stakingAddress, id("stakingToken()").slice(0, 10))).toLowerCase();
+          if (stakingToken === "0x0000000000000000000000000000000000000000") continue;
+          const stakeBalance = BigInt(await call(stakingAddress, balanceData));
+          if (stakeBalance === 0n) continue;
+          const [shareDecimalsHex, tokenMetaInfo] = await Promise.all([
+            call(stakingAddress, "0x313ce567"),
+            readTokenMeta(stakingToken)
+          ]);
+          const shareDecimals = Number(word(shareDecimalsHex));
+          if (!tokenMetaInfo || !Number.isInteger(shareDecimals) || shareDecimals < 0 || shareDecimals > 36) continue;
+          const shareAmount = Number(formatUnits(stakeBalance, shareDecimals));
+          stakingPositions.push({
+            address: stakingAddress, protocol: "Staking rewards contract", type: "Staking receipt balance",
+            token0: tokenMetaInfo.symbol + " receipt", token1: "Underlying: " + tokenMetaInfo.symbol,
+            amount0: shareAmount, amount1: null, usdValue: null, status: "detected",
+            detail: "The contract exposes stakingToken() and a wallet balance. Receipt shares are verified; underlying conversion and USD value are not assumed to be 1:1.",
+            explorer: chain.explorer
+          });
+        } catch {}
+      }
       setDefiPositions([
         ...positions,
         ...failed.map(item => ({ ...item, protocol: "Pool candidate", type: "LP state unavailable", status: "unreadable", explorer: chain.explorer })),
         ...nftPositions,
-        ...nftFailures
+        ...nftFailures,
+        ...stakingPositions,
+        ...stakingFailures
       ]);
       if (nftDiscoveryError && nftPositions.length === 0) {
         setDefiScanError("Индекс текущих NFT недоступен: " + nftDiscoveryError + ". Проверка по истории транзакций выполнена отдельно.");
@@ -995,8 +1087,12 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
           <div className="wallet-defi-protocol-meta"><span>{position.token0}: {position.amount0.toLocaleString(undefined, { maximumFractionDigits: 8 })}</span><span>{position.token1}: {position.amount1.toLocaleString(undefined, { maximumFractionDigits: 8 })}</span></div>
           <div className="wallet-defi-protocol-meta"><span>{position.type}</span><strong>{position.usdValue == null ? "USD price unavailable" : "$" + position.usdValue.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong></div>
         </> : position.status === "detected" ? <>
-          <div className="wallet-defi-protocol-meta"><span>{position.token0} / {position.token1} · Fee {position.fee} · Ticks {position.tickLower}–{position.tickUpper}</span></div>
-          <div className="wallet-defi-protocol-meta"><span>NFT #{position.tokenId} · Liquidity {position.liquidity}</span><strong>Amounts not estimated</strong></div>
+          {position.tokenId != null ? <>
+            <div className="wallet-defi-protocol-meta"><span>{position.token0} / {position.token1} · Fee {position.fee} · Ticks {position.tickLower}–{position.tickUpper}</span></div>
+            <div className="wallet-defi-protocol-meta"><span>NFT #{position.tokenId} · Liquidity {position.liquidity}</span><strong>Amounts not estimated</strong></div>
+          </> : <>
+            <div className="wallet-defi-protocol-meta"><span>{position.type}</span><strong>{position.amount0?.toLocaleString(undefined, { maximumFractionDigits: 8 }) ?? "Underlying amount unavailable"}</strong></div>
+          </>}
           <div className="wallet-api-note">{position.detail}</div>
         </> : <div className="wallet-defi-protocol-meta"><span>{position.error || "Found from pool event logs; contract state could not be verified."}</span></div>}
       </article>)}
