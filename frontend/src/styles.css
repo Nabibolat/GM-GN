@@ -543,3 +543,13 @@ body:has(.app.night-mode){background:#0b1226}
 .night-mode .wallet-defi-unknown-note{color:#d5c18f}
 @media(max-width:700px){.wallet-defi-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.wallet-defi-protocol-list{grid-template-columns:1fr}}
 @media(max-width:600px){.wallet-defi{padding:14px}.wallet-defi-history-row{grid-template-columns:auto minmax(0,1fr);gap:8px}.wallet-defi-tx-link{grid-column:2}.wallet-defi-summary>div{padding:11px}.wallet-defi-summary strong{font-size:20px}}
+
+
+.wallet-defi-position-note{display:flex;flex-direction:column;gap:8px;margin:10px 0 16px;padding:14px;border:1px solid #e7e9df;border-radius:10px;background:#f8faf5}
+.wallet-defi-position-note strong{font-size:12px;line-height:1.5;color:#354235}
+.wallet-defi-position-note span{font-size:11px;line-height:1.6;color:#788477}
+.wallet-defi-type.position{background:#fff1d9;color:#94651c}
+.night-mode .wallet-defi-position-note{background:#202c4b;border-color:#3a496d}
+.night-mode .wallet-defi-position-note strong{color:#e1e9fa}
+.night-mode .wallet-defi-position-note span{color:#a7b3d2}
+.night-mode .wallet-defi-type.position{background:#51432c;color:#f2d69a}
