@@ -46,6 +46,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   const [defiScanStatus, setDefiScanStatus] = useState("idle");
   const [defiScanProgress, setDefiScanProgress] = useState({ done: 0, total: 0 });
   const [defiScanError, setDefiScanError] = useState("");
+  const [defiNftDiscovery, setDefiNftDiscovery] = useState({ status: "idle", count: 0, error: "" });
   const chain = CHAINS.find(item => item.id === chainId);
 
   useEffect(() => { if (connectedAccount) setAddress(connectedAccount); }, [connectedAccount]);
@@ -451,6 +452,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     if (!chain?.rpc || !isAddress(address.trim())) return;
     setDefiScanStatus("scanning");
     setDefiScanError("");
+    setDefiNftDiscovery({ status: "loading", count: 0, error: "" });
     setDefiPositions([]);
     const provider = new JsonRpcProvider(chain.rpc, chain.id, { staticNetwork: true });
     const wallet = address.trim();
@@ -488,6 +490,48 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     try {
       setDefiScanProgress({ done: 0, total: outgoing.length });
       await Promise.all(Array.from({ length: Math.min(6, outgoing.length) }, worker));
+      // Discover NFTs currently owned by the wallet directly from the explorer index.
+      // This is independent of loaded transaction history, so old positions are not missed.
+      let nftDiscoveryError = "";
+      let nftDiscoveryCount = 0;
+      if (chain.historyApiBase) {
+        try {
+          let nextParams = null;
+          let page = 0;
+          const seenPages = new Set();
+          while (page < 100) {
+            const url = new URL(chain.historyApiBase + "/addresses/" + wallet + "/nft");
+            url.searchParams.set("type", "ERC-721");
+            url.searchParams.set("items_count", "100");
+            if (nextParams) Object.entries(nextParams).forEach(([key, value]) => url.searchParams.set(key, String(value)));
+            const pageKey = url.toString();
+            if (seenPages.has(pageKey)) break;
+            seenPages.add(pageKey);
+            const response = await fetch(pageKey, { headers: { Accept: "application/json" } });
+            if (!response.ok) throw new Error("NFT index returned HTTP " + response.status);
+            const payload = await response.json();
+            const items = Array.isArray(payload.items) ? payload.items : [];
+            items.forEach(item => {
+              const manager = item.token?.address_hash || item.token?.address?.hash || item.token_contract_address_hash;
+              const tokenId = item.id ?? item.token_id;
+              if (manager && tokenId != null && item.token_type !== "ERC-20") {
+                v3NftCandidates.set(manager.toLowerCase() + ":" + String(tokenId), { manager: manager.toLowerCase(), tokenId: String(tokenId) });
+                nftDiscoveryCount += 1;
+              }
+            });
+            nextParams = payload.next_page_params || null;
+            page += 1;
+            if (!nextParams || !items.length) break;
+          }
+          setDefiNftDiscovery({ status: "loaded", count: nftDiscoveryCount, error: "" });
+        } catch (e) {
+          nftDiscoveryError = e?.message || "NFT index unavailable";
+          setDefiNftDiscovery({ status: "unavailable", count: nftDiscoveryCount, error: nftDiscoveryError });
+        }
+      } else {
+        nftDiscoveryError = "Для этой сети не настроен NFT explorer API.";
+        setDefiNftDiscovery({ status: "unavailable", count: 0, error: nftDiscoveryError });
+      }
       const call = (to, data) => provider.call({ to, data });
       const word = (hex, index = 0) => BigInt("0x" + hex.replace(/^0x/, "").slice(index * 64, (index + 1) * 64));
       const addressWord = (hex) => "0x" + hex.replace(/^0x/, "").slice(-40);
@@ -610,6 +654,9 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         ...nftPositions,
         ...nftFailures
       ]);
+      if (nftDiscoveryError && nftPositions.length === 0) {
+        setDefiScanError("Индекс текущих NFT недоступен: " + nftDiscoveryError + ". Проверка по истории транзакций выполнена отдельно.");
+      }
       setDefiScanStatus("complete");
     } catch (e) {
       setDefiScanError(e?.shortMessage || e?.message || "Не удалось выполнить on-chain сканирование.");
@@ -862,6 +909,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <div className="wallet-defi-section-title"><h3>Current liquidity positions</h3><span>Live RPC state · {chain?.name}</span></div>
       {defiScanStatus === "scanning" && <div className="wallet-api-note">Сканируем receipts транзакций и проверяем балансы LP-позиций: {defiScanProgress.done.toLocaleString()} / {defiScanProgress.total.toLocaleString()}.</div>}
       {defiScanStatus === "error" && <div className="wallet-api-note">Сканирование завершилось ошибкой: {defiScanError}</div>}
+      {defiScanStatus === "complete" && <div className="wallet-api-note">Текущий NFT-индекс: {defiNftDiscovery.status === "loaded" ? defiNftDiscovery.count.toLocaleString() + " NFT найдены" : "недоступен — " + defiNftDiscovery.error}. Текущие NFT проверяются независимо от глубины загруженной истории.</div>}
       {defiScanStatus === "complete" && defiPositions.length === 0 && <div className="wallet-api-note">В проверенных транзакциях не обнаружены подтверждённые V2 LP-балансы или V3 NFT-позиции. Staking, vault, lending и другие протоколы требуют отдельных адаптеров; их отсутствие здесь не подтверждено.</div>}
       {defiPositions.map((position, index) => <article className="wallet-defi-protocol-card" key={position.address + ":" + index}>
         <div className="wallet-defi-protocol-head">
