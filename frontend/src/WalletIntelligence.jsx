@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { JsonRpcProvider, formatEther, formatUnits, isAddress } from "ethers";
+import { JsonRpcProvider, formatEther, formatUnits, isAddress, id } from "ethers";
 import { Search, RefreshCw, ExternalLink, Wallet, Clock3, Activity, ShieldCheck, AlertCircle } from "lucide-react";
 
 const CHAINS = [
@@ -42,6 +42,10 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   const [tokenBalancesLoading, setTokenBalancesLoading] = useState(false);
   const [tokenBalancesError, setTokenBalancesError] = useState("");
   const [historyTab, setHistoryTab] = useState("activity");
+  const [defiPositions, setDefiPositions] = useState([]);
+  const [defiScanStatus, setDefiScanStatus] = useState("idle");
+  const [defiScanProgress, setDefiScanProgress] = useState({ done: 0, total: 0 });
+  const [defiScanError, setDefiScanError] = useState("");
   const chain = CHAINS.find(item => item.id === chainId);
 
   useEffect(() => { if (connectedAccount) setAddress(connectedAccount); }, [connectedAccount]);
@@ -62,6 +66,10 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     setTokenErrors({});
     setTokenBalances([]);
     setTokenBalancesError("");
+    setDefiPositions([]);
+    setDefiScanStatus("idle");
+    setDefiScanProgress({ done: 0, total: 0 });
+    setDefiScanError("");
     if (!isAddress(address.trim())) {
       setError("Введите корректный EVM-адрес, начинающийся с 0x.");
       return;
@@ -438,6 +446,117 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
 
 
 
+  async function scanDeFiPositions() {
+    if (defiScanStatus === "scanning") return;
+    if (!chain?.rpc || !isAddress(address.trim())) return;
+    setDefiScanStatus("scanning");
+    setDefiScanError("");
+    setDefiPositions([]);
+    const provider = new JsonRpcProvider(chain.rpc, chain.id, { staticNetwork: true });
+    const wallet = address.trim();
+    const eventTopics = new Set([
+      id("Mint(address,uint256,uint256)").toLowerCase(),
+      id("Burn(address,uint256,uint256,address)").toLowerCase(),
+      id("Swap(address,uint256,uint256,uint256,uint256,address)").toLowerCase()
+    ]);
+    const candidatePairs = new Set();
+    const outgoing = analyticsTransactions.filter(tx => tx.outgoing && tx.hash);
+    let cursor = 0;
+    let done = 0;
+    const worker = async () => {
+      while (cursor < outgoing.length) {
+        const tx = outgoing[cursor++];
+        try {
+          const receipt = await provider.getTransactionReceipt(tx.hash);
+          (receipt?.logs || []).forEach(log => {
+            if (log.topics?.[0] && eventTopics.has(log.topics[0].toLowerCase())) candidatePairs.add(log.address.toLowerCase());
+          });
+        } catch {}
+        done += 1;
+        if (done % 20 === 0 || done === outgoing.length) setDefiScanProgress({ done, total: outgoing.length });
+      }
+    };
+    try {
+      setDefiScanProgress({ done: 0, total: outgoing.length });
+      await Promise.all(Array.from({ length: Math.min(6, outgoing.length) }, worker));
+      const coder = (await import("ethers")).AbiCoder.defaultAbiCoder();
+      const call = (to, data) => provider.call({ to, data });
+      const word = (hex, index = 0) => BigInt("0x" + hex.replace(/^0x/, "").slice(index * 64, (index + 1) * 64));
+      const addressWord = (hex) => "0x" + hex.replace(/^0x/, "").slice(-40);
+      const balanceData = "0x70a08231" + wallet.slice(2).toLowerCase().padStart(64, "0");
+      const tokenMeta = new Map();
+      tokenBalances.forEach(item => {
+        const token = item.token || {};
+        const tokenAddress = token.address?.hash || token.address || token.address_hash || "";
+        if (tokenAddress) tokenMeta.set(tokenAddress.toLowerCase(), {
+          symbol: token.symbol || token.name || "Unknown",
+          name: token.name || token.symbol || "Unknown token",
+          decimals: Number(token.decimals ?? 18),
+          price: Number(token.exchange_rate)
+        });
+      });
+      const positions = [];
+      const failed = [];
+      let pairIndex = 0;
+      for (const pairAddress of candidatePairs) {
+        pairIndex += 1;
+        try {
+          const [balanceHex, token0Hex, token1Hex, reservesHex, supplyHex] = await Promise.all([
+            call(pairAddress, balanceData),
+            call(pairAddress, "0x0dfe1681"),
+            call(pairAddress, "0xd21220a7"),
+            call(pairAddress, "0x0902f1ac"),
+            call(pairAddress, "0x18160ddd")
+          ]);
+          const lpBalance = BigInt(balanceHex);
+          const totalSupply = BigInt(supplyHex);
+          if (lpBalance === 0n || totalSupply === 0n) continue;
+          const token0 = addressWord(token0Hex).toLowerCase();
+          const token1 = addressWord(token1Hex).toLowerCase();
+          const reserve0 = word(reservesHex, 0);
+          const reserve1 = word(reservesHex, 1);
+          const [dec0Hex, dec1Hex] = await Promise.all([call(token0, "0x313ce567"), call(token1, "0x313ce567")]);
+          const decimals0 = Number(word(dec0Hex));
+          const decimals1 = Number(word(dec1Hex));
+          if (decimals0 > 36 || decimals1 > 36) throw new Error("Invalid token decimals");
+          const amount0 = Number(formatUnits(reserve0 * lpBalance / totalSupply, decimals0));
+          const amount1 = Number(formatUnits(reserve1 * lpBalance / totalSupply, decimals1));
+          const meta0 = tokenMeta.get(token0);
+          const meta1 = tokenMeta.get(token1);
+          const price0 = meta0?.price > 0 ? meta0.price : null;
+          const price1 = meta1?.price > 0 ? meta1.price : null;
+          const usdValue = price0 != null && price1 != null ? amount0 * price0 + amount1 * price1 : null;
+          positions.push({
+            address: pairAddress,
+            protocol: "Unverified V2-style AMM pool",
+            type: "LP position",
+            token0: meta0?.symbol || short(token0),
+            token1: meta1?.symbol || short(token1),
+            amount0,
+            amount1,
+            usdValue,
+            balance: formatUnits(lpBalance, 18),
+            status: "verified",
+            explorer: chain.explorer
+          });
+        } catch (e) {
+          failed.push({ address: pairAddress, error: e?.shortMessage || e?.message || "Pool state unavailable" });
+        }
+        setDefiScanProgress({ done: outgoing.length + pairIndex, total: outgoing.length + candidatePairs.size });
+      }
+      setDefiPositions([
+        ...positions,
+        ...failed.map(item => ({ ...item, protocol: "Pool candidate", type: "LP state unavailable", status: "unreadable", explorer: chain.explorer }))
+      ]);
+      setDefiScanStatus("complete");
+    } catch (e) {
+      setDefiScanError(e?.shortMessage || e?.message || "Не удалось выполнить on-chain сканирование.");
+      setDefiScanStatus("error");
+    } finally {
+      provider.destroy();
+    }
+  }
+
   const datedActivity = analyticsTransactions.map(tx => ({ date: new Date(tx.timestamp || "") })).filter(item => Number.isFinite(item.date.getTime()));
   const activityByDay = datedActivity.reduce((counts, item) => {
     const key = activityDateKey(item.date);
@@ -544,7 +663,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <button type="button" role="tab" aria-selected={historyTab === "token-analytics"} className={historyTab === "token-analytics" ? "active" : ""} onClick={() => setHistoryTab("token-analytics")}>Token Analytics <span>{tokenAnalytics.length}</span></button>
       <button type="button" role="tab" aria-selected={historyTab === "analytics"} className={historyTab === "analytics" ? "active" : ""} onClick={() => setHistoryTab("analytics")}>Analytics</button>
       <button type="button" role="tab" aria-selected={historyTab === "contracts"} className={historyTab === "contracts" ? "active" : ""} onClick={() => setHistoryTab("contracts")}>Contracts <span>{deployedContracts.length}</span></button>
-      <button type="button" role="tab" aria-selected={historyTab === "defi"} className={historyTab === "defi" ? "active" : ""} onClick={() => setHistoryTab("defi")}>DeFi Analytics <span>{defiInteractions.length}</span></button>
+      <button type="button" role="tab" aria-selected={historyTab === "defi"} className={historyTab === "defi" ? "active" : ""} onClick={() => { setHistoryTab("defi"); if (defiScanStatus === "idle") scanDeFiPositions(); }}>DeFi Analytics <span>{defiPositions.filter(item => item.status === "verified").length}</span></button>
     </div>}
     {result && historyTab === "activity" && <section className="wallet-history">
       <div className="wallet-history-heading"><div><span className="section-kicker">SELECTED NETWORK INDEXER</span><h2>{chain?.name} Activity</h2></div><span>{feedTransactions.length} loaded</span></div>
@@ -673,18 +792,27 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         <span>{defiInteractions.length.toLocaleString()} candidate interactions</span>
       </div>
       <div className="wallet-defi-summary">
-        <div><strong>{recognizedDefiProtocols.toLocaleString()}</strong><span>Recognized protocols</span></div>
-        <div><strong>{dexInteractionCount.toLocaleString()}</strong><span>DEX-related calls</span></div>
-        <div><strong>{possiblePositionActions.length.toLocaleString()}</strong><span>Stake / deposit / lending calls</span></div>
-        <div><strong>{defiProtocols.length.toLocaleString()}</strong><span>Relevant contracts</span></div>
+        <div><strong>{defiPositions.filter(item => item.status === "verified").length.toLocaleString()}</strong><span>Verified LP positions</span></div>
+        <div><strong>{defiPositions.filter(item => item.status === "unreadable").length.toLocaleString()}</strong><span>Positions found, state unreadable</span></div>
+        <div><strong>{defiPositions.filter(item => item.status === "verified" && item.usdValue != null).reduce((sum, item) => sum + item.usdValue, 0).toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 })}</strong><span>Verified priced LP value</span></div>
+        <div><strong>{defiProtocols.length.toLocaleString()}</strong><span>Recognized protocol interactions</span></div>
       </div>
-      {!contractsHistoryComplete && <div className="wallet-api-note">Показана только загруженная часть истории {chain?.name}. Загрузите всю историю во вкладке Multichain Activity для более полного анализа.</div>}
-      <div className="wallet-defi-section-title"><h3>Your DeFi positions</h3></div>
-      <div className="wallet-defi-position-note">
-        <strong>Текущие застейканные средства пока нельзя достоверно определить по обычной истории транзакций.</strong>
-        <span>Чтобы показать сумму и место хранения, нужно читать события и состояние конкретного staking / LP / vault-контракта (например, balanceOf, userInfo, positions или withdrawable balance). Одного вызова stake/deposit недостаточно: средства могли быть выведены позже, а LP-позиции могут быть представлены NFT.</span>
-        <span>Ниже отображаются только распознанные действия, которые могут указывать на внесение или вывод средств. Они не являются подтверждением текущего баланса позиции.</span>
-      </div>
+      <div className="wallet-defi-section-title"><h3>Current liquidity positions</h3><span>Live RPC state · {chain?.name}</span></div>
+      {defiScanStatus === "scanning" && <div className="wallet-api-note">Сканируем receipts транзакций и проверяем балансы LP-позиций: {defiScanProgress.done.toLocaleString()} / {defiScanProgress.total.toLocaleString()}.</div>}
+      {defiScanStatus === "error" && <div className="wallet-api-note">Сканирование завершилось ошибкой: {defiScanError}</div>}
+      {defiScanStatus === "complete" && defiPositions.length === 0 && <div className="wallet-api-note">В проверенных receipts не обнаружены V2-style LP-позиции с ненулевым балансом этого кошелька. Это не доказывает отсутствие V3 NFT, staking, vault или иных нестандартных позиций.</div>}
+      {defiPositions.map((position, index) => <article className="wallet-defi-protocol-card" key={position.address + ":" + index}>
+        <div className="wallet-defi-protocol-head">
+          <div><strong>{position.protocol}</strong><a href={position.explorer + "/address/" + position.address} target="_blank" rel="noreferrer">{short(position.address)} <ExternalLink size={10}/></a></div>
+          <b>{position.status === "verified" ? "Verified" : "State unavailable"}</b>
+        </div>
+        {position.status === "verified" ? <>
+          <div className="wallet-defi-protocol-meta"><span>{position.token0}: {position.amount0.toLocaleString(undefined, { maximumFractionDigits: 8 })}</span><span>{position.token1}: {position.amount1.toLocaleString(undefined, { maximumFractionDigits: 8 })}</span></div>
+          <div className="wallet-defi-protocol-meta"><span>{position.type}</span><strong>{position.usdValue == null ? "USD price unavailable" : "$" + position.usdValue.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong></div>
+        </> : <div className="wallet-defi-protocol-meta"><span>Found from pool event logs; contract state could not be verified.</span></div>}
+      </article>)}
+      {defiScanStatus === "idle" && <div className="wallet-api-note">Нажмите DeFi Analytics для проверки текущего on-chain состояния.</div>}
+      <div className="wallet-defi-section-title"><h3>Detected DeFi interactions</h3><span>{possiblePositionActions.length} position-like calls</span></div>
       {possiblePositionActions.length > 0 && <div className="wallet-defi-history">
         {possiblePositionActions.map(item => <article className="wallet-defi-history-row" key={item.hash}>
           <span className="wallet-defi-type position">ACTION</span>
