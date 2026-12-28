@@ -48,8 +48,37 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   const [defiScanError, setDefiScanError] = useState("");
   const [defiNftDiscovery, setDefiNftDiscovery] = useState({ status: "idle", count: 0, error: "" });
   const chain = CHAINS.find(item => item.id === chainId);
+  const [developerReport, setDeveloperReport] = useState(null);
+  const [developerLoading, setDeveloperLoading] = useState(false);
+  const [developerError, setDeveloperError] = useState("");
 
   useEffect(() => { if (connectedAccount) setAddress(connectedAccount); }, [connectedAccount]);
+
+  async function loadDeveloperReport() {
+    const base = import.meta.env.VITE_DEVELOPER_API_URL;
+    if (!base) {
+      setDeveloperError("Developer API ещё не подключён. Разверните Worker по инструкции worker/README.md и задайте VITE_DEVELOPER_API_URL при сборке сайта.");
+      setDeveloperReport(null);
+      return;
+    }
+    if (!isAddress(address.trim())) {
+      setDeveloperError("Введите корректный EVM-адрес.");
+      return;
+    }
+    setDeveloperLoading(true);
+    setDeveloperError("");
+    setDeveloperReport(null);
+    try {
+      const response = await fetch(base.replace(/\\/$/, "") + "/api/developer/" + chainId + "/" + address.trim());
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Developer API request failed");
+      setDeveloperReport(payload);
+    } catch (e) {
+      setDeveloperError(e?.message || "Не удалось загрузить Developer Reputation.");
+    } finally {
+      setDeveloperLoading(false);
+    }
+  }
 
   async function checkWallet(event) {
     event?.preventDefault();
@@ -938,7 +967,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       <button type="button" role="tab" aria-selected={historyTab === "tokens"} className={historyTab === "tokens" ? "active" : ""} onClick={() => setHistoryTab("tokens")}>Token Transfers <span>{visibleTokenTransfers.length}</span></button>
       <button type="button" role="tab" aria-selected={historyTab === "token-analytics"} className={historyTab === "token-analytics" ? "active" : ""} onClick={() => setHistoryTab("token-analytics")}>Token Analytics <span>{tokenAnalytics.length}</span></button>
       <button type="button" role="tab" aria-selected={historyTab === "analytics"} className={historyTab === "analytics" ? "active" : ""} onClick={() => setHistoryTab("analytics")}>Analytics</button>
-      <button type="button" role="tab" aria-selected={historyTab === "contracts"} className={historyTab === "contracts" ? "active" : ""} onClick={() => setHistoryTab("contracts")}>Contracts <span>{deployedContracts.length}</span></button>
+      <button type="button" role="tab" aria-selected={historyTab === "contracts"} className={historyTab === "contracts" ? "active" : ""} onClick={() => setHistoryTab("contracts")}>Contracts <span>{deployedContracts.length}</span></button>\n      <button type="button" role="tab" aria-selected={historyTab === "developer"} className={historyTab === "developer" ? "active" : ""} onClick={() => { setHistoryTab("developer"); if (!developerReport && !developerLoading) loadDeveloperReport(); }}>Developer Reputation</button>
       <button type="button" role="tab" aria-selected={historyTab === "defi"} className={historyTab === "defi" ? "active" : ""} onClick={() => { setHistoryTab("defi"); if (defiScanStatus === "idle") scanDeFiPositions(); }}>DeFi Analytics <span>{defiPositions.filter(item => item.status === "verified").length}</span></button>
     </div>}
     {result && historyTab === "activity" && <section className="wallet-history">
@@ -1159,6 +1188,35 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         </article>)}
       </div>
       <div className="wallet-api-note">Счётчик calls учитывает транзакции этого кошелька, где адрес контракта указан получателем (to). Это не общее число транзакций контракта от всех пользователей сети.</div>
+    </section>}
+    {result && historyTab === "developer" && <section className="wallet-contracts">
+      <div className="wallet-history-heading"><div><span className="section-kicker">ON-CHAIN BUILDER PROFILE · {chain?.name?.toUpperCase()}</span><h2>Developer Reputation</h2></div><span>{developerReport ? "Indexed report" : "Network-scoped"}</span></div>
+      {developerLoading && <div className="wallet-api-note">Сканируем деплои и историю вызовов созданных контрактов. Для контрактов с большой историей это может занять время…</div>}
+      {developerError && <div className="wallet-api-note">{developerError}</div>}
+      {developerReport && <>
+        <div className="wallet-contract-summary">
+          <div><strong>{developerReport.score}/100</strong><span>Heuristic developer score · not a percentile</span></div>
+          <div><strong>{developerReport.metrics.deployedContracts}</strong><span>Contracts deployed by wallet</span></div>
+          <div><strong>{developerReport.metrics.personalCalls.toLocaleString()}</strong><span>Calls made by this wallet</span></div>
+          <div><strong>{developerReport.metrics.uniqueUsers.toLocaleString()}</strong><span>Unique external users</span></div>
+        </div>
+        <div className="wallet-contract-summary">
+          <div><strong>{developerReport.metrics.externalCalls.toLocaleString()}</strong><span>Calls made by other users</span></div>
+          <div><strong>{developerReport.metrics.returningUsers.toLocaleString()}</strong><span>Returning external users</span></div>
+          <div><strong>{developerReport.metrics.activeContracts.toLocaleString()}</strong><span>Contracts with observed calls</span></div>
+          <div><strong>{developerReport.metrics.totalContractCalls.toLocaleString()}</strong><span>Total observed calls to deployed contracts</span></div>
+        </div>
+        <div className="wallet-api-note">Важно: деплой считается одной транзакцией кошелька и одним контрактом. Вызовы других адресов не прибавляются к числу транзакций кошелька — они учитываются отдельно как adoption и ecosystem activity.</div>
+        <div className="wallet-api-note">Percentile пока не рассчитан: для честного ранга нужна индексированная выборка кошельков по всей сети. {developerReport.coverage.walletHistoryComplete && developerReport.coverage.contractHistoryComplete ? "История в пределах лимитов обработана полностью." : "Внимание: часть истории ограничена лимитами индексатора; показатели могут быть неполными."}</div>
+        <div className="wallet-contract-list">
+          {developerReport.contracts.map(contract => <article className="wallet-contract-card" key={contract.address}>
+            <div className="wallet-contract-card-head"><div><span className="wallet-contract-name">{contract.name}</span><a href={chain.explorer + "/address/" + contract.address} target="_blank" rel="noreferrer">{short(contract.address)} <ExternalLink size={11}/></a></div><span className="wallet-contract-count">{contract.totalCallsObserved.toLocaleString()} observed calls</span></div>
+            <div className="wallet-contract-meta"><span>Creator calls: {contract.callsByCreator.toLocaleString()}</span><span>Deployed: {contract.deployedAt ? new Date(contract.deployedAt).toLocaleDateString() : "Unavailable"}</span></div>
+            <a className="wallet-contract-deploy-link" href={chain.explorer + "/tx/" + contract.deploymentHash} target="_blank" rel="noreferrer">Deployment transaction <ExternalLink size={11}/></a>
+          </article>)}
+        </div>
+        <button className="wallet-load-more" type="button" disabled={developerLoading} onClick={loadDeveloperReport}>Refresh developer report</button>
+      </>}
     </section>}
     {result && historyTab === "analytics" && <section className="wallet-analytics">
       <div className="wallet-analytics-hero">
