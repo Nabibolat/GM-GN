@@ -26,4 +26,4 @@ No private key or explorer API key is required by this initial adapter. If an ex
 
 ## Coverage and limits
 
-The Worker scans up to 100 deployments and up to 50 explorer pages per contract. The response exposes completeness flags. High-activity wallets may therefore have partial ecosystem metrics. Public explorer APIs may rate-limit requests. Production hardening should add Cloudflare rate limiting/cache and persistent D1 cohort indexing before publishing percentiles.
+The Worker scans up to 20 deployments and up to 20 explorer pages per contract. The response exposes completeness flags. High-activity wallets may therefore have partial ecosystem metrics. Public explorer APIs may rate-limit requests. Production hardening should add Cloudflare rate limiting/cache and persistent D1 cohort indexing before publishing percentiles.
