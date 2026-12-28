@@ -70,3 +70,12 @@ Each greeting emits an indexed event containing the sender and a timestamp, and 
 ## Deployment status
 
 The Base Mainnet, LitVM Testnet, and GIWA Sepolia contract addresses are configured in the frontend and GitHub Pages deployment workflow. The dApp reads counters and sends GM/GN transactions on the selected network.
+
+
+## Developer Reputation API
+
+The Wallet Intelligence panel includes a Developer Reputation view for Base, LitVM LiteForge, and GIWA. It separates wallet-originated calls from calls by external users of contracts deployed by the wallet.
+
+The API runs as a Cloudflare Worker. Deployment instructions and metric definitions are in [worker/README.md](worker/README.md). After deploying the Worker, set the GitHub Actions repository variable `DEVELOPER_API_URL` to its base URL and redeploy GitHub Pages.
+
+The initial score is a transparent heuristic. Network percentile is intentionally not shown until a network-wide cohort index exists; incomplete explorer coverage is flagged rather than presented as a complete result.
