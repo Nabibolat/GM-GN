@@ -5,8 +5,8 @@ const CHAINS = {
 };
 const ZERO = "0x0000000000000000000000000000000000000000";
 const PAGE_LIMIT = 100;
-const MAX_CONTRACTS = 100;
-const MAX_PAGES_PER_CONTRACT = 50;
+const MAX_CONTRACTS = 20;
+const MAX_PAGES_PER_CONTRACT = 20;
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: {
     "content-type": "application/json; charset=utf-8",
