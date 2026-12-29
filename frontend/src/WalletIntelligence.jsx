@@ -48,8 +48,39 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   const [defiScanError, setDefiScanError] = useState("");
   const [defiNftDiscovery, setDefiNftDiscovery] = useState({ status: "idle", count: 0, error: "" });
   const chain = CHAINS.find(item => item.id === chainId);
+  const [developerReport, setDeveloperReport] = useState(null);
+  const [developerLoading, setDeveloperLoading] = useState(false);
+  const [developerError, setDeveloperError] = useState("");
+  const [showDetails, setShowDetails] = useState(false);
 
   useEffect(() => { if (connectedAccount) setAddress(connectedAccount); }, [connectedAccount]);
+
+  async function loadDeveloperReport() {
+    const base = import.meta.env.VITE_DEVELOPER_API_URL;
+    if (!base) {
+      setDeveloperError("Developer API ещё не подключён. Разверните Worker по инструкции worker/README.md и задайте VITE_DEVELOPER_API_URL при сборке сайта.");
+      setDeveloperReport(null);
+      return;
+    }
+    if (!isAddress(address.trim())) {
+      setDeveloperError("Введите корректный EVM-адрес.");
+      return;
+    }
+    setDeveloperLoading(true);
+    setDeveloperError("");
+    setDeveloperReport(null);
+    try {
+      const apiBase = base.endsWith("/") ? base.slice(0, -1) : base;
+      const response = await fetch(apiBase + "/api/developer/" + chainId + "/" + address.trim());
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Developer API request failed");
+      setDeveloperReport(payload);
+    } catch (e) {
+      setDeveloperError(e?.message || "Не удалось загрузить Developer Reputation.");
+    } finally {
+      setDeveloperLoading(false);
+    }
+  }
 
   async function checkWallet(event) {
     event?.preventDefault();
@@ -894,54 +925,58 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   });
   const hasPartialHistory = Boolean(feedErrors[chainId] || feedCursors[chainId]);
   const formatObservedDate = date => date ? date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
+  const hasIndexedHistory = Boolean(chain?.historyApiBase) && !feedErrors[chainId];
   return <section className="wallet-intel">
-    <div className="wallet-intel-heading">
-      <span className="section-kicker">PUBLIC ON-CHAIN DATA · NO WALLET CONNECTION REQUIRED</span>
+    <div className="wallet-intel-heading wallet-intel-heading-compact">
+      <span className="section-kicker">ON-CHAIN PROFILE</span>
       <h1>Wallet <span>Intelligence</span></h1>
-      <p>Проверьте публичные данные EVM-адреса в сетях GM-GN.</p>
+      <p>Краткая сводка активности выбранного адреса в выбранной сети.</p>
     </div>
-
-    <form className="wallet-search" onSubmit={checkWallet}>
-      <label htmlFor="wallet-address">Адрес кошелька</label>
+    <form className="wallet-search wallet-search-compact" onSubmit={checkWallet}>
+      <label htmlFor="wallet-address">Wallet address</label>
       <div className="wallet-input-row">
         <input id="wallet-address" value={address} onChange={e => setAddress(e.target.value)} placeholder="0x…" spellCheck="false" autoComplete="off"/>
         {connectedAccount && <button type="button" className="use-connected" onClick={() => setAddress(connectedAccount)}>My wallet</button>}
       </div>
-      <label htmlFor="wallet-chain">Сеть</label>
-      <select id="wallet-chain" value={chainId} onChange={e => { setChainId(Number(e.target.value)); setResult(null); }}>
+      <label htmlFor="wallet-chain">Network</label>
+      <select id="wallet-chain" value={chainId} onChange={e => { setChainId(Number(e.target.value)); setResult(null); setDeveloperReport(null); }}>
         {CHAINS.map(item => <option value={item.id} key={item.id}>{item.name} · {item.type}</option>)}
       </select>
-      <button className="wallet-check-button" type="submit" disabled={loading}>
-        {loading ? <RefreshCw size={16} className="spin"/> : <Search size={16}/>}
-        {loading ? "Проверяем…" : "Check wallet"}
-      </button>
+      <button className="wallet-check-button" type="submit" disabled={loading}>{loading ? <RefreshCw size={16} className="spin"/> : <Search size={16}/>} {loading ? "Loading…" : "Show wallet info"}</button>
     </form>
-
     {error && <div className="wallet-error"><AlertCircle size={17}/>{error}</div>}
-
-    {result && <div className="wallet-result">
-      <div className="wallet-result-top">
-        <div><span className="section-kicker">WALLET PROFILE</span><strong>{short(address.trim())}</strong></div>
-        <a href={result.chain.explorer + "/address/" + address.trim()} target="_blank" rel="noreferrer">Explorer <ExternalLink size={13}/></a>
+    {result && <section className="wallet-overview">
+      <div className="wallet-overview-hero">
+        <div className="wallet-overview-title"><h2>Wallet info</h2><span>Last updated: {checkedAt ? checkedAt.toLocaleString() : "—"}</span></div>
+        <div className="wallet-overview-identity"><div className="wallet-chain-mark">{result.chain.name.slice(0,1)}</div><div><strong>{short(address.trim())}</strong><small>Protocol: {result.chain.name}</small></div><a href={result.chain.explorer + "/address/" + address.trim()} target="_blank" rel="noreferrer" aria-label="Open wallet in explorer"><ExternalLink size={15}/></a></div>
+        <div className="wallet-overview-rank"><span>Network percentile</span><strong>—</strong><small>Not indexed yet</small></div>
       </div>
-      <div className="wallet-metric-grid">
-        <div className="wallet-metric"><Wallet size={17}/><strong>{result.balance} {result.chain.symbol}</strong><span>Native balance</span></div>
-        <div className="wallet-metric"><Activity size={17}/><strong>{result.nonce.toLocaleString()}</strong><span>Account nonce (RPC)</span></div>
-        <div className="wallet-metric"><Clock3 size={17}/><strong>Block {result.blockNumber.toLocaleString()}</strong><span>Latest network block at check</span></div>
-        <div className="wallet-metric"><ShieldCheck size={17}/><strong>{result.accountType}</strong><span>Address type</span></div>
+      <div className="wallet-overview-grid">
+        <section className="wallet-overview-card wallet-overview-interactions"><h3>Interactions</h3><div className="wallet-overview-metrics">
+          <div className="wallet-overview-metric primary"><span className="wallet-ring">TX</span><small>Transaction count</small><strong>{hasIndexedHistory ? analyticsTransactions.length.toLocaleString() : "—"}</strong></div>
+          <div className="wallet-overview-metric"><span className="wallet-ring">↗</span><small>Contract interactions</small><strong>{hasIndexedHistory ? deployedContracts.reduce((sum, item) => sum + item.interactions, 0).toLocaleString() : "—"}</strong></div>
+          <div className="wallet-overview-metric"><span className="wallet-ring">◇</span><small>Contracts created</small><strong>{hasIndexedHistory ? deployedContracts.length.toLocaleString() : "—"}</strong></div>
+        </div></section>
+        <section className="wallet-overview-card wallet-overview-finances"><h3>Finances</h3><div className="wallet-overview-metric finance-primary"><span className="wallet-ring">◈</span><small>Wallet balance</small><strong>{result.balance} {result.chain.symbol}</strong></div></section>
+        <section className="wallet-overview-card wallet-overview-activity"><h3>Activity</h3><div className="wallet-overview-activity-grid">
+          <div className="wallet-overview-metric activity-primary"><span className="wallet-ring">◷</span><small>Active days</small><strong>{hasIndexedHistory ? activeDays.toLocaleString() : "—"}</strong></div>
+          <div className="wallet-overview-metric"><span className="wallet-ring">W</span><small>Active weeks</small><strong>{hasIndexedHistory ? activeWeeks.toLocaleString() : "—"}</strong></div>
+          <div className="wallet-overview-metric"><span className="wallet-ring">M</span><small>Active months</small><strong>{hasIndexedHistory ? activeMonths.toLocaleString() : "—"}</strong></div>
+          <div className="wallet-overview-dates"><div><small>Start of use</small><strong>{hasIndexedHistory ? formatObservedDate(oldestObserved) : "—"}</strong></div><div><small>Last use</small><strong>{hasIndexedHistory ? formatObservedDate(latestObserved) : "—"}</strong></div></div>
+        </div></section>
       </div>
-      <div className="wallet-data-note">Данные получены напрямую из публичного RPC {result.chain.name}. Nonce — сетевой счётчик аккаунта из RPC. Он не равен числу всех входящих и исходящих операций; для контрактных адресов его нельзя трактовать как число обычных исходящих транзакций.</div>
-      {checkedAt && <div className="wallet-checked-at">Updated {checkedAt.toLocaleString()}</div>}
-    </div>}
-    {result && <div className="wallet-history-tabs" role="tablist" aria-label="Wallet history">
-      <button type="button" role="tab" aria-selected={historyTab === "activity"} className={historyTab === "activity" ? "active" : ""} onClick={() => setHistoryTab("activity")}>Multichain Activity <span>{feedTransactions.length}</span></button>
-      <button type="button" role="tab" aria-selected={historyTab === "tokens"} className={historyTab === "tokens" ? "active" : ""} onClick={() => setHistoryTab("tokens")}>Token Transfers <span>{visibleTokenTransfers.length}</span></button>
-      <button type="button" role="tab" aria-selected={historyTab === "token-analytics"} className={historyTab === "token-analytics" ? "active" : ""} onClick={() => setHistoryTab("token-analytics")}>Token Analytics <span>{tokenAnalytics.length}</span></button>
+      <div className="wallet-overview-footer"><span>{feedErrors[chainId] ? "History may be incomplete" : feedCursors[chainId] ? "More transaction history is available" : "Activity is based on indexed transactions returned by the explorer"}</span><button type="button" onClick={() => setShowDetails(value => !value)}>{showDetails ? "Hide detailed data" : "Detailed data"} <span>{showDetails ? "−" : "+"}</span></button></div>
+    </section>}
+    {showDetails && result && <div className="wallet-history-tabs" role="tablist" aria-label="Detailed wallet data">
+      <button type="button" role="tab" aria-selected={historyTab === "activity"} className={historyTab === "activity" ? "active" : ""} onClick={() => setHistoryTab("activity")}>Transactions</button>
+      <button type="button" role="tab" aria-selected={historyTab === "tokens"} className={historyTab === "tokens" ? "active" : ""} onClick={() => setHistoryTab("tokens")}>Token transfers</button>
+      <button type="button" role="tab" aria-selected={historyTab === "token-analytics"} className={historyTab === "token-analytics" ? "active" : ""} onClick={() => setHistoryTab("token-analytics")}>Token analytics</button>
       <button type="button" role="tab" aria-selected={historyTab === "analytics"} className={historyTab === "analytics" ? "active" : ""} onClick={() => setHistoryTab("analytics")}>Analytics</button>
-      <button type="button" role="tab" aria-selected={historyTab === "contracts"} className={historyTab === "contracts" ? "active" : ""} onClick={() => setHistoryTab("contracts")}>Contracts <span>{deployedContracts.length}</span></button>
-      <button type="button" role="tab" aria-selected={historyTab === "defi"} className={historyTab === "defi" ? "active" : ""} onClick={() => { setHistoryTab("defi"); if (defiScanStatus === "idle") scanDeFiPositions(); }}>DeFi Analytics <span>{defiPositions.filter(item => item.status === "verified").length}</span></button>
+      <button type="button" role="tab" aria-selected={historyTab === "contracts"} className={historyTab === "contracts" ? "active" : ""} onClick={() => setHistoryTab("contracts")}>Contracts</button>
+      <button type="button" role="tab" aria-selected={historyTab === "developer"} className={historyTab === "developer" ? "active" : ""} onClick={() => { setHistoryTab("developer"); if (!developerReport && !developerLoading) loadDeveloperReport(); }}>Developer reputation</button>
+      <button type="button" role="tab" aria-selected={historyTab === "defi"} className={historyTab === "defi" ? "active" : ""} onClick={() => { setHistoryTab("defi"); if (defiScanStatus === "idle") scanDeFiPositions(); }}>DeFi</button>
     </div>}
-    {result && historyTab === "activity" && <section className="wallet-history">
+    {result && showDetails && historyTab === "activity" && <section className="wallet-history">
       <div className="wallet-history-heading"><div><span className="section-kicker">SELECTED NETWORK INDEXER</span><h2>{chain?.name} Activity</h2></div><span>{feedTransactions.length} loaded</span></div>
       <div className="wallet-feed-filters">
         <label>Network<select value={feedChainFilter} onChange={e => setFeedChainFilter(e.target.value)}><option value="all">All networks</option>{CHAINS.map(item => <option value={String(item.id)} key={item.id}>{item.name}</option>)}</select></label>
@@ -1159,6 +1194,35 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
         </article>)}
       </div>
       <div className="wallet-api-note">Счётчик calls учитывает транзакции этого кошелька, где адрес контракта указан получателем (to). Это не общее число транзакций контракта от всех пользователей сети.</div>
+    </section>}
+    {result && historyTab === "developer" && <section className="wallet-contracts">
+      <div className="wallet-history-heading"><div><span className="section-kicker">ON-CHAIN BUILDER PROFILE · {chain?.name?.toUpperCase()}</span><h2>Developer Reputation</h2></div><span>{developerReport ? "Indexed report" : "Network-scoped"}</span></div>
+      {developerLoading && <div className="wallet-api-note">Сканируем деплои и историю вызовов созданных контрактов. Для контрактов с большой историей это может занять время…</div>}
+      {developerError && <div className="wallet-api-note">{developerError}</div>}
+      {developerReport && <>
+        <div className="wallet-contract-summary">
+          <div><strong>{developerReport.score}/100</strong><span>Heuristic developer score · not a percentile</span></div>
+          <div><strong>{developerReport.metrics.deployedContracts}</strong><span>Contracts deployed by wallet</span></div>
+          <div><strong>{developerReport.metrics.personalCalls.toLocaleString()}</strong><span>Calls made by this wallet</span></div>
+          <div><strong>{developerReport.metrics.uniqueUsers.toLocaleString()}</strong><span>Unique external users</span></div>
+        </div>
+        <div className="wallet-contract-summary">
+          <div><strong>{developerReport.metrics.externalCalls.toLocaleString()}</strong><span>Calls made by other users</span></div>
+          <div><strong>{developerReport.metrics.returningUsers.toLocaleString()}</strong><span>Returning external users</span></div>
+          <div><strong>{developerReport.metrics.activeContracts.toLocaleString()}</strong><span>Contracts with observed calls</span></div>
+          <div><strong>{developerReport.metrics.totalContractCalls.toLocaleString()}</strong><span>Total observed calls to deployed contracts</span></div>
+        </div>
+        <div className="wallet-api-note">Важно: деплой считается одной транзакцией кошелька и одним контрактом. Вызовы других адресов не прибавляются к числу транзакций кошелька — они учитываются отдельно как adoption и ecosystem activity.</div>
+        <div className="wallet-api-note">Percentile пока не рассчитан: для честного ранга нужна индексированная выборка кошельков по всей сети. {developerReport.coverage.walletHistoryComplete && developerReport.coverage.contractHistoryComplete ? "История в пределах лимитов обработана полностью." : "Внимание: часть истории ограничена лимитами индексатора; показатели могут быть неполными."}</div>
+        <div className="wallet-contract-list">
+          {developerReport.contracts.map(contract => <article className="wallet-contract-card" key={contract.address}>
+            <div className="wallet-contract-card-head"><div><span className="wallet-contract-name">{contract.name}</span><a href={chain.explorer + "/address/" + contract.address} target="_blank" rel="noreferrer">{short(contract.address)} <ExternalLink size={11}/></a></div><span className="wallet-contract-count">{contract.totalCallsObserved.toLocaleString()} observed calls</span></div>
+            <div className="wallet-contract-meta"><span>Creator calls: {contract.callsByCreator.toLocaleString()}</span><span>Deployed: {contract.deployedAt ? new Date(contract.deployedAt).toLocaleDateString() : "Unavailable"}</span></div>
+            <a className="wallet-contract-deploy-link" href={chain.explorer + "/tx/" + contract.deploymentHash} target="_blank" rel="noreferrer">Deployment transaction <ExternalLink size={11}/></a>
+          </article>)}
+        </div>
+        <button className="wallet-load-more" type="button" disabled={developerLoading} onClick={loadDeveloperReport}>Refresh developer report</button>
+      </>}
     </section>}
     {result && historyTab === "analytics" && <section className="wallet-analytics">
       <div className="wallet-analytics-hero">
