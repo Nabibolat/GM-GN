@@ -925,6 +925,7 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
   });
   const hasPartialHistory = Boolean(feedErrors[chainId] || feedCursors[chainId]);
   const formatObservedDate = date => date ? date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
+  const hasIndexedHistory = Boolean(chain?.historyApiBase) && !feedErrors[chainId];
   return <section className="wallet-intel">
     <div className="wallet-intel-heading wallet-intel-heading-compact">
       <span className="section-kicker">ON-CHAIN PROFILE</span>
@@ -952,16 +953,16 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
       </div>
       <div className="wallet-overview-grid">
         <section className="wallet-overview-card wallet-overview-interactions"><h3>Interactions</h3><div className="wallet-overview-metrics">
-          <div className="wallet-overview-metric primary"><span className="wallet-ring">TX</span><small>Transaction count</small><strong>{analyticsTransactions.length.toLocaleString()}</strong></div>
-          <div className="wallet-overview-metric"><span className="wallet-ring">↗</span><small>Contract interactions</small><strong>{deployedContracts.reduce((sum, item) => sum + item.interactions, 0).toLocaleString()}</strong></div>
-          <div className="wallet-overview-metric"><span className="wallet-ring">◇</span><small>Contracts created</small><strong>{deployedContracts.length.toLocaleString()}</strong></div>
+          <div className="wallet-overview-metric primary"><span className="wallet-ring">TX</span><small>Transaction count</small><strong>{hasIndexedHistory ? analyticsTransactions.length.toLocaleString() : "—"}</strong></div>
+          <div className="wallet-overview-metric"><span className="wallet-ring">↗</span><small>Contract interactions</small><strong>{hasIndexedHistory ? deployedContracts.reduce((sum, item) => sum + item.interactions, 0).toLocaleString() : "—"}</strong></div>
+          <div className="wallet-overview-metric"><span className="wallet-ring">◇</span><small>Contracts created</small><strong>{hasIndexedHistory ? deployedContracts.length.toLocaleString() : "—"}</strong></div>
         </div></section>
         <section className="wallet-overview-card wallet-overview-finances"><h3>Finances</h3><div className="wallet-overview-metric finance-primary"><span className="wallet-ring">◈</span><small>Wallet balance</small><strong>{result.balance} {result.chain.symbol}</strong></div></section>
         <section className="wallet-overview-card wallet-overview-activity"><h3>Activity</h3><div className="wallet-overview-activity-grid">
-          <div className="wallet-overview-metric activity-primary"><span className="wallet-ring">◷</span><small>Active days</small><strong>{activeDays.toLocaleString()}</strong></div>
-          <div className="wallet-overview-metric"><span className="wallet-ring">W</span><small>Active weeks</small><strong>{activeWeeks.toLocaleString()}</strong></div>
-          <div className="wallet-overview-metric"><span className="wallet-ring">M</span><small>Active months</small><strong>{activeMonths.toLocaleString()}</strong></div>
-          <div className="wallet-overview-dates"><div><small>Start of use</small><strong>{formatObservedDate(oldestObserved)}</strong></div><div><small>Last use</small><strong>{formatObservedDate(latestObserved)}</strong></div></div>
+          <div className="wallet-overview-metric activity-primary"><span className="wallet-ring">◷</span><small>Active days</small><strong>{hasIndexedHistory ? activeDays.toLocaleString() : "—"}</strong></div>
+          <div className="wallet-overview-metric"><span className="wallet-ring">W</span><small>Active weeks</small><strong>{hasIndexedHistory ? activeWeeks.toLocaleString() : "—"}</strong></div>
+          <div className="wallet-overview-metric"><span className="wallet-ring">M</span><small>Active months</small><strong>{hasIndexedHistory ? activeMonths.toLocaleString() : "—"}</strong></div>
+          <div className="wallet-overview-dates"><div><small>Start of use</small><strong>{hasIndexedHistory ? formatObservedDate(oldestObserved) : "—"}</strong></div><div><small>Last use</small><strong>{hasIndexedHistory ? formatObservedDate(latestObserved) : "—"}</strong></div></div>
         </div></section>
       </div>
       <div className="wallet-overview-footer"><span>{feedErrors[chainId] ? "History may be incomplete" : feedCursors[chainId] ? "More transaction history is available" : "Activity is based on indexed transactions returned by the explorer"}</span><button type="button" onClick={() => setShowDetails(value => !value)}>{showDetails ? "Hide detailed data" : "Detailed data"} <span>{showDetails ? "−" : "+"}</span></button></div>
