@@ -70,7 +70,8 @@ export default function WalletIntelligence({ connectedAccount = "" }) {
     setDeveloperError("");
     setDeveloperReport(null);
     try {
-      const response = await fetch(base.replace(/\\/$/, "") + "/api/developer/" + chainId + "/" + address.trim());
+      const apiBase = base.endsWith("/") ? base.slice(0, -1) : base;
+      const response = await fetch(apiBase + "/api/developer/" + chainId + "/" + address.trim());
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Developer API request failed");
       setDeveloperReport(payload);
